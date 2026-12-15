@@ -56,8 +56,6 @@ func (m *AspeedGo) Test(
 }
 
 // Vet runs go vet ./... for static analysis.
-// The unsafeptr check is disabled: reg/ intentionally casts uintptr→unsafe.Pointer
-// for volatile MMIO access, which is correct for bare-metal targets.
 func (m *AspeedGo) Vet(
 	ctx context.Context,
 	// +defaultPath="."
@@ -65,7 +63,7 @@ func (m *AspeedGo) Vet(
 	src *dagger.Directory,
 ) error {
 	_, err := m.goContainer(src).
-		WithExec([]string{"go", "vet", "-unsafeptr=false", "./..."}).
+		WithExec([]string{"go", "vet", "./..."}).
 		Sync(ctx)
 	return err
 }

@@ -72,7 +72,7 @@ func New(cfg Config) *Framebuffer {
 	}
 	return &Framebuffer{
 		Addr:   cfg.PhysAddr,
-		Buf:    unsafe.Slice((*byte)(unsafe.Pointer(cfg.PhysAddr)), stride*cfg.Height),
+		Buf:    unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), cfg.PhysAddr)), stride*cfg.Height),
 		Width:  cfg.Width,
 		Height: cfg.Height,
 		Stride: stride,
