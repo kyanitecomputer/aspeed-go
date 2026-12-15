@@ -83,7 +83,7 @@ const (
 // SW_RESET (0x20) bits.
 const (
 	swResetRootHub       = 1 << 0
-	swResetDMAController  = 1 << 8
+	swResetDMAController = 1 << 8
 	swResetEPPool        = 1 << 9
 )
 
@@ -109,8 +109,8 @@ const (
 
 	phyCtlSts2ClkRateMask = 0x3 << 26 // [27:26] vHub1 clock rate.
 	phyCtlSts2ClkRate60M  = 0x3 << 26 // b'11 = 60 MHz.
-	phyCtlSts3PreEmphMask  = 0x3 << 21 // [22:21] pre-emphasis current.
-	phyCtlSts3PreEmph2     = 0x2 << 21 // b'10 = setting 2.
+	phyCtlSts3PreEmphMask = 0x3 << 21 // [22:21] pre-emphasis current.
+	phyCtlSts3PreEmph2    = 0x2 << 21 // b'10 = setting 2.
 )
 
 // SCU register offsets (shared by SCU0 @ 0x12c0_2000 and SCU1 @ 0x14c0_2000).
@@ -218,10 +218,10 @@ func New(p Port) *Controller { return &Controller{port: p} }
 // Port returns the controller's port descriptor.
 func (c *Controller) Port() Port { return c.port }
 
-func (c *Controller) r(off uint32) uint32     { return reg.Read(c.port.Base + off) }
-func (c *Controller) w(off uint32, v uint32)  { reg.Write(c.port.Base + off, v) }
-func (c *Controller) scuUnlock()              { reg.Write(c.port.SCUBase+scuProtect, scuProtectKey) }
-func (c *Controller) scuLock()                { reg.Write(c.port.SCUBase+scuProtect, 1) }
+func (c *Controller) r(off uint32) uint32    { return reg.Read(c.port.Base + off) }
+func (c *Controller) w(off uint32, v uint32) { reg.Write(c.port.Base+off, v) }
+func (c *Controller) scuUnlock()             { reg.Write(c.port.SCUBase+scuProtect, scuProtectKey) }
+func (c *Controller) scuLock()               { reg.Write(c.port.SCUBase+scuProtect, 1) }
 
 // Step records one observable bring-up action for diagnostics: the register it
 // touched, its value before and after the write, and the bits that were
@@ -368,7 +368,7 @@ func (c *Controller) InitSteps() []Step {
 			Name: "probe controller write-ability", RegName: "VHUB_CTRL",
 			Addr: p.Base + regCTRL, Before: before, After: after,
 			WantSet: ctrlPHYResetDis,
-			Note: "toggles PHY_RESET_DIS; if it doesn't stick the core is unclocked (PHY not up)",
+			Note:    "toggles PHY_RESET_DIS; if it doesn't stick the core is unclocked (PHY not up)",
 		})
 	}
 

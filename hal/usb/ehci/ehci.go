@@ -33,36 +33,36 @@ import (
 
 // EHCI capability registers, relative to the controller base.
 const (
-	capCAPLENGTH  = 0x00 // byte 0: operational-register offset; [31:16] HCIVERSION.
-	capHCSPARAMS  = 0x04 // structural parameters (N_PORTS, port power control).
-	capHCCPARAMS  = 0x08 // capability parameters (64-bit addressing, etc.).
+	capCAPLENGTH = 0x00 // byte 0: operational-register offset; [31:16] HCIVERSION.
+	capHCSPARAMS = 0x04 // structural parameters (N_PORTS, port power control).
+	capHCCPARAMS = 0x08 // capability parameters (64-bit addressing, etc.).
 )
 
 // HCSPARAMS (0x04) fields.
 const (
-	hcsNPortsMask = 0xf      // [3:0] number of downstream ports.
-	hcsPPC        = 1 << 4   // port power control: ports need explicit power-on.
+	hcsNPortsMask = 0xf    // [3:0] number of downstream ports.
+	hcsPPC        = 1 << 4 // port power control: ports need explicit power-on.
 )
 
 // EHCI operational registers, relative to (base + CAPLENGTH).
 const (
-	opUSBCMD          = 0x00
-	opUSBSTS          = 0x04
-	opUSBINTR         = 0x08
-	opFRINDEX         = 0x0C
-	opCTRLDSSEGMENT   = 0x10
-	opPERIODICLIST    = 0x14
-	opASYNCLIST       = 0x18
-	opCONFIGFLAG      = 0x40
-	opPORTSC0         = 0x44 // first port; further ports at +4 each.
+	opUSBCMD        = 0x00
+	opUSBSTS        = 0x04
+	opUSBINTR       = 0x08
+	opFRINDEX       = 0x0C
+	opCTRLDSSEGMENT = 0x10
+	opPERIODICLIST  = 0x14
+	opASYNCLIST     = 0x18
+	opCONFIGFLAG    = 0x40
+	opPORTSC0       = 0x44 // first port; further ports at +4 each.
 )
 
 // USBCMD (op 0x00) bits.
 const (
-	cmdRunStop     = 1 << 0
-	cmdHCReset     = 1 << 1
-	cmdPeriodicEn  = 1 << 4
-	cmdAsyncEn     = 1 << 5
+	cmdRunStop    = 1 << 0
+	cmdHCReset    = 1 << 1
+	cmdPeriodicEn = 1 << 4
+	cmdAsyncEn    = 1 << 5
 )
 
 // USBSTS (op 0x04) bits.
@@ -76,16 +76,16 @@ const cfgConfigure = 1 << 0 // route all ports to this EHCI controller.
 
 // PORTSC (op 0x44) bits.
 const (
-	portConnect       = 1 << 0  // current connect status.
-	portConnectChange = 1 << 1  // connect status change (write 1 to clear).
-	portEnable        = 1 << 2  // port enabled (set by HC after a HS reset).
-	portEnableChange  = 1 << 3  // write 1 to clear.
+	portConnect       = 1 << 0 // current connect status.
+	portConnectChange = 1 << 1 // connect status change (write 1 to clear).
+	portEnable        = 1 << 2 // port enabled (set by HC after a HS reset).
+	portEnableChange  = 1 << 3 // write 1 to clear.
 	portOverCurrent   = 1 << 4
-	portOverCurChange = 1 << 5  // write 1 to clear.
-	portResume        = 1 << 6  // force port resume.
+	portOverCurChange = 1 << 5 // write 1 to clear.
+	portResume        = 1 << 6 // force port resume.
 	portSuspend       = 1 << 7
-	portReset         = 1 << 8  // port reset drive.
-	portLineStatusSh  = 10      // [11:10] D+/D- line state.
+	portReset         = 1 << 8 // port reset drive.
+	portLineStatusSh  = 10     // [11:10] D+/D- line state.
 	portLineStatusMsk = 0x3 << 10
 	portPower         = 1 << 12 // port power.
 	portOwner         = 1 << 13 // 1 = owned by companion (UHCI), 0 = EHCI.
@@ -99,10 +99,10 @@ const (
 // not-yet-enabled port means a low-speed device that EHCI must hand to the
 // companion controller.
 const (
-	lineSE0     = 0x0 // both low.
-	lineKState  = 0x1 // low-speed device.
-	lineJState  = 0x2 // full/high-speed device.
-	lineUndef   = 0x3
+	lineSE0    = 0x0 // both low.
+	lineKState = 0x1 // low-speed device.
+	lineJState = 0x2 // full/high-speed device.
+	lineUndef  = 0x3
 )
 
 // USB2 PHY control window, relative to Port.PHYBase. The per-port USB2 PHY
@@ -183,7 +183,7 @@ type Port struct {
 var EHCI3PortD = Port{
 	Name: "ehci3", Base: 0x14123000, SCUBase: 0x14c02000, IRQ: 29,
 	ClkStopReg: 0x260, ClockBit: 1 << 18, // SCU1 CLK_STOP2 PORTDUSB2CLK.
-	ResetBit: 1 << 29, // SCU1 RST_CTRL2 PORTD_VHUB_EHCI.
+	ResetBit: 1 << 29,                                       // SCU1 RST_CTRL2 PORTD_VHUB_EHCI.
 	FuncMux:  0x3b0, FuncMask: 0x3 << 2, FuncBits: 0x2 << 2, // USB2DH (host).
 	PHYBase:  0x14122800, // Port D USB2 PHY window inside vhubd.
 	VHubBase: 0x14122000, // vhubd controller (owns/clocks the Port D PHY).
@@ -193,8 +193,8 @@ var EHCI3PortD = Port{
 // Controller is a single AST2700 EHCI host controller.
 type Controller struct {
 	port   Port
-	caplen uint32   // operational-register offset (cached after Init).
-	dma    DMA      // transfer-layer DMA backend (nil until SetDMA).
+	caplen uint32    // operational-register offset (cached after Init).
+	dma    DMA       // transfer-layer DMA backend (nil until SetDMA).
 	dbg    XferDebug // diagnostic snapshot of the last control transfer.
 }
 
@@ -205,7 +205,7 @@ func New(p Port) *Controller { return &Controller{port: p} }
 func (c *Controller) Port() Port { return c.port }
 
 func (c *Controller) r(off uint32) uint32    { return reg.Read(c.port.Base + off) }
-func (c *Controller) w(off uint32, v uint32) { reg.Write(c.port.Base + off, v) }
+func (c *Controller) w(off uint32, v uint32) { reg.Write(c.port.Base+off, v) }
 
 // op reads an operational register (relative to base+CAPLENGTH).
 func (c *Controller) op(off uint32) uint32 { return reg.Read(c.port.Base + c.caplen + off) }
@@ -368,7 +368,7 @@ func (c *Controller) InitSteps() []Step {
 				Name: "clock PHY on (sibling vHub CTRL)", RegName: "VHUB_CTRL",
 				Addr: addr, Before: before, After: reg.Read(addr),
 				WantSet: vhubCtrlPHYClk | vhubCtrlPHYReset,
-				Note: "PHY_CLK + PHY_RESET_DIS in vhubd bring the shared USB2 PHY up",
+				Note:    "PHY_CLK + PHY_RESET_DIS in vhubd bring the shared USB2 PHY up",
 			})
 		}
 		time.Sleep(5 * time.Millisecond) // let the PHY clock settle
@@ -390,7 +390,7 @@ func (c *Controller) InitSteps() []Step {
 		before := c.op(opUSBCMD)
 		c.opw(opUSBCMD, before|cmdHCReset)
 		var after uint32
-		for i := 0; i < 100; i++ {
+		for range 100 {
 			after = c.op(opUSBCMD)
 			if after&cmdHCReset == 0 {
 				break
@@ -401,7 +401,7 @@ func (c *Controller) InitSteps() []Step {
 			Name: "reset host controller (HCRESET)", RegName: "USBCMD",
 			Addr: p.Base + c.caplen + opUSBCMD, Before: before, After: after,
 			WantClr: cmdHCReset,
-			Note: "HC self-clears HCRESET when done; if it stays set the core is unclocked",
+			Note:    "HC self-clears HCRESET when done; if it stays set the core is unclocked",
 		})
 	}
 
@@ -532,7 +532,7 @@ func (c *Controller) resetOnce() ResetAttempt {
 	a.AfterClear = c.op(opPORTSC0)
 
 	// Settle: wait for the HC to clear PR (<=2ms spec) and the port to enable.
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		time.Sleep(10 * time.Millisecond)
 		s := c.op(opPORTSC0)
 		if s&portReset == 0 && (s&portEnable != 0 || s&portConnect == 0) {
@@ -555,7 +555,7 @@ func (c *Controller) ResetPort() ResetResult {
 	time.Sleep(100 * time.Millisecond) // connect debounce
 	c.clearChange(portConnectChange)
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		a := c.resetOnce()
 		r.Attempts = append(r.Attempts, a)
 		if a.Settled&portEnable != 0 || a.Settled&portConnect == 0 {

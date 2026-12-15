@@ -154,7 +154,7 @@ func (c *Controller) writeECCMode() {
 }
 
 func (c *Controller) waitComplete() error {
-	for i := 0; i < timeoutLoops; i++ {
+	for range timeoutLoops {
 		status := reg.Read(c.Base + offStatus)
 		if status&statusBusy == 0 {
 			if (status&statusCmdMask)>>statusCmdShift == statusPass {

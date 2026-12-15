@@ -22,7 +22,7 @@ func (m *AspeedGo) goContainer(src *dagger.Directory) *dagger.Container {
 	goCache := dag.CacheVolume("go-mod-cache")
 	goBuild := dag.CacheVolume("go-build-cache")
 	return dag.Container().
-		From("golang:" + goVersion + "-bookworm").
+		From("golang:"+goVersion+"-bookworm").
 		WithMountedCache("/go/pkg/mod", goCache).
 		WithMountedCache("/root/.cache/go-build", goBuild).
 		WithDirectory("/src", src).

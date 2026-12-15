@@ -17,7 +17,7 @@ func buildEDID(dtd [18]byte, established [3]byte, std [16]byte) []byte {
 	copy(b[54:72], dtd[:])
 	b[126] = 0 // no extensions
 	var sum byte
-	for i := 0; i < BlockSize-1; i++ {
+	for i := range BlockSize - 1 {
 		sum += b[i]
 	}
 	b[127] = byte(-int8(sum)) // make total wrap to 0

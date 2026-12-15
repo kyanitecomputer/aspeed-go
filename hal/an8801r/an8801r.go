@@ -176,7 +176,7 @@ func (d *Device) reset() error {
 	if err := d.write(regBMCR, bmcrReset); err != nil {
 		return err
 	}
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		time.Sleep(10 * time.Millisecond)
 		ctl, err := d.read(regBMCR)
 		if err == nil && ctl&bmcrReset == 0 {
