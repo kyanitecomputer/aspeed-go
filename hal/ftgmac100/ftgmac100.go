@@ -136,12 +136,12 @@ func (d *Device) Init(dmaAddr uint64, dma []byte) error {
 	// marks these bits as internal-test-only; do not write them without a
 	// vendor-confirmed reason.
 
-	for i := 0; i < txCount; i++ {
+	for i := range txCount {
 		if i == txCount-1 {
 			d.putDesc0(d.txDesc(i), txDescEDOTR)
 		}
 	}
-	for i := 0; i < rxCount; i++ {
+	for i := range rxCount {
 		addr := d.rxBufAddr(i)
 		d.putDesc2(d.rxDesc(i), uint32((addr>>32)&0x7)<<desc2AddrHighShift)
 		d.putDesc3(d.rxDesc(i), uint32(addr))
@@ -202,10 +202,7 @@ func (d *Device) SendOffsetEthFrame(frame []byte) error {
 	if d.desc0(desc)&txDescOwn != 0 {
 		return ErrTXBusy
 	}
-	n := len(frame)
-	if n < minFrame {
-		n = minFrame
-	}
+	n := max(len(frame), minFrame)
 	txbuf := d.txBuf(d.txIdx)
 	clear(txbuf[:n])
 	copy(txbuf, frame)
@@ -263,7 +260,7 @@ func (d *Device) MaxFrameSizeAndOffset() (maxFrameSize int, frameOff int) {
 
 func (d *Device) reset() error {
 	reg.SetBits32(uintptr(d.Base+offMACCR), maccrSWRst)
-	for i := 0; i < 1000000; i++ {
+	for range 1000000 {
 		if reg.Read(d.Base+offMACCR)&maccrSWRst == 0 {
 			return nil
 		}

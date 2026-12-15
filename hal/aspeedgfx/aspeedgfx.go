@@ -239,7 +239,7 @@ func ConfigureCRTOnly800x600() {
 }
 
 func busyWait(n int) {
-	for i := 0; i < n; i++ {
+	for i := range n {
 		_ = i
 	}
 }

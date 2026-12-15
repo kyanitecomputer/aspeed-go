@@ -61,21 +61,21 @@ const hccp64bit = 1 << 0
 // XferDebug captures controller and descriptor state around a control transfer
 // for diagnostics when it fails.
 type XferDebug struct {
-	HCCParams uint32
-	USBCmd    uint32
-	USBSts    uint32
-	CtrlDSSeg uint32
+	HCCParams    uint32
+	USBCmd       uint32
+	USBSts       uint32
+	CtrlDSSeg    uint32
 	AsyncAddr    uint32
 	AsyncAddrImm uint32 // ASYNCLISTADDR read back immediately after the write.
-	PortSC    uint32
-	QHPhys    uint64
-	QHLinkMem uint32 // QH horizontal link as it sits in DRAM (post-invalidate).
-	QHCharMem uint32 // QH endpoint-characteristics in DRAM.
-	QHToken   uint32 // QH overlay token.
-	QHCurQTD  uint32 // QH current qTD pointer.
-	SetupTok  uint32
-	DataTok   uint32
-	StatusTok uint32
+	PortSC       uint32
+	QHPhys       uint64
+	QHLinkMem    uint32 // QH horizontal link as it sits in DRAM (post-invalidate).
+	QHCharMem    uint32 // QH endpoint-characteristics in DRAM.
+	QHToken      uint32 // QH overlay token.
+	QHCurQTD     uint32 // QH current qTD pointer.
+	SetupTok     uint32
+	DataTok      uint32
+	StatusTok    uint32
 }
 
 // Addr64 reports whether the controller advertises 64-bit addressing.
@@ -86,38 +86,38 @@ func (d XferDebug) AsyncRunning() bool { return d.USBSts&stsAsyncStatus != 0 }
 
 // qTD token field bits/shifts.
 const (
-	qtdStatusActive = 1 << 7
-	qtdStatusHalted = 1 << 6
-	qtdStatusBufErr = 1 << 5
-	qtdStatusBabble = 1 << 4
+	qtdStatusActive  = 1 << 7
+	qtdStatusHalted  = 1 << 6
+	qtdStatusBufErr  = 1 << 5
+	qtdStatusBabble  = 1 << 4
 	qtdStatusXactErr = 1 << 3
-	qtdStatusMissed = 1 << 2
+	qtdStatusMissed  = 1 << 2
 
 	qtdPIDOut   = 0 << 8
 	qtdPIDIn    = 1 << 8
 	qtdPIDSetup = 2 << 8
 
-	qtdCERR3    = 3 << 10 // error-retry counter = 3.
-	qtdIOC      = 1 << 15
-	qtdBytesShift = 16      // total bytes to transfer [30:16].
-	qtdToggle   = 1 << 31
+	qtdCERR3      = 3 << 10 // error-retry counter = 3.
+	qtdIOC        = 1 << 15
+	qtdBytesShift = 16 // total bytes to transfer [30:16].
+	qtdToggle     = 1 << 31
 
 	qtdErrMask = qtdStatusHalted | qtdStatusBufErr | qtdStatusBabble | qtdStatusXactErr
 )
 
 // QH endpoint-characteristics (DW1) / capabilities (DW2) bits.
 const (
-	qhEPSFull = 0 << 12
-	qhEPSLow  = 1 << 12
-	qhEPSHigh = 2 << 12
-	qhDTC     = 1 << 14 // data-toggle from qTD.
-	qhHead    = 1 << 15 // head of reclamation list.
-	qhMPSShift = 16     // max packet length [26:16].
+	qhEPSFull   = 0 << 12
+	qhEPSLow    = 1 << 12
+	qhEPSHigh   = 2 << 12
+	qhDTC       = 1 << 14 // data-toggle from qTD.
+	qhHead      = 1 << 15 // head of reclamation list.
+	qhMPSShift  = 16      // max packet length [26:16].
 	qhControlEP = 1 << 27 // non-HS control endpoint flag.
 
 	qhMult1 = 1 << 30 // DW2 [31:30] = 1 transaction per microframe.
 
-	qhTypQH = 1 << 1 // horizontal-link Typ = QH.
+	qhTypQH       = 1 << 1 // horizontal-link Typ = QH.
 	linkTerminate = 1 << 0
 )
 
@@ -126,17 +126,17 @@ const (
 	qhBytes  = 128
 	qtdBytes = 64
 	// qTD dword offsets.
-	qtdNext     = 0
-	qtdAltNext  = 4
-	qtdToken    = 8
-	qtdBuf0     = 12 // buffer pointers [0..4] at +12,+16,+20,+24,+28.
-	qtdExtBuf0  = 32 // ext (high-32) buffer pointers [0..4] at +32..+48.
+	qtdNext    = 0
+	qtdAltNext = 4
+	qtdToken   = 8
+	qtdBuf0    = 12 // buffer pointers [0..4] at +12,+16,+20,+24,+28.
+	qtdExtBuf0 = 32 // ext (high-32) buffer pointers [0..4] at +32..+48.
 	// QH dword offsets.
-	qhLink      = 0
-	qhEndpChar  = 4
-	qhEndpCap   = 8
-	qhCurQTD    = 12
-	qhOverlay   = 16 // transfer overlay: a qTD image (next at +16, token at +24...).
+	qhLink     = 0
+	qhEndpChar = 4
+	qhEndpCap  = 8
+	qhCurQTD   = 12
+	qhOverlay  = 16 // transfer overlay: a qTD image (next at +16, token at +24...).
 )
 
 // Errors returned by control transfers.
@@ -267,21 +267,21 @@ func (c *Controller) ControlIn(addr uint8, mps uint16, setup [8]byte, data []byt
 	d.Invalidate(qhPhys, qhBytes)
 	d.Invalidate(tdPhys, qtdBytes*3)
 	c.dbg = XferDebug{
-		HCCParams: reg.Read(c.port.Base + capHCCPARAMS),
-		USBCmd:    c.op(opUSBCMD),
-		USBSts:    c.op(opUSBSTS),
-		CtrlDSSeg: c.op(opCTRLDSSEG),
+		HCCParams:    reg.Read(c.port.Base + capHCCPARAMS),
+		USBCmd:       c.op(opUSBCMD),
+		USBSts:       c.op(opUSBSTS),
+		CtrlDSSeg:    c.op(opCTRLDSSEG),
 		AsyncAddr:    c.op(opASYNCADDR),
 		AsyncAddrImm: asyncImm,
-		PortSC:    c.op(opPORTSC0),
-		QHPhys:    qhPhys,
-		QHLinkMem: binary.LittleEndian.Uint32(qhBuf[qhLink : qhLink+4]),
-		QHCharMem: binary.LittleEndian.Uint32(qhBuf[qhEndpChar : qhEndpChar+4]),
-		QHToken:   binary.LittleEndian.Uint32(qhBuf[qhOverlay+qtdToken : qhOverlay+qtdToken+4]),
-		QHCurQTD:  binary.LittleEndian.Uint32(qhBuf[qhCurQTD : qhCurQTD+4]),
-		SetupTok:  binary.LittleEndian.Uint32(tdBuf[qtdToken : qtdToken+4]),
-		DataTok:   binary.LittleEndian.Uint32(tdBuf[qtdBytes+qtdToken : qtdBytes+qtdToken+4]),
-		StatusTok: binary.LittleEndian.Uint32(tdBuf[2*qtdBytes+qtdToken : 2*qtdBytes+qtdToken+4]),
+		PortSC:       c.op(opPORTSC0),
+		QHPhys:       qhPhys,
+		QHLinkMem:    binary.LittleEndian.Uint32(qhBuf[qhLink : qhLink+4]),
+		QHCharMem:    binary.LittleEndian.Uint32(qhBuf[qhEndpChar : qhEndpChar+4]),
+		QHToken:      binary.LittleEndian.Uint32(qhBuf[qhOverlay+qtdToken : qhOverlay+qtdToken+4]),
+		QHCurQTD:     binary.LittleEndian.Uint32(qhBuf[qhCurQTD : qhCurQTD+4]),
+		SetupTok:     binary.LittleEndian.Uint32(tdBuf[qtdToken : qtdToken+4]),
+		DataTok:      binary.LittleEndian.Uint32(tdBuf[qtdBytes+qtdToken : qtdBytes+qtdToken+4]),
+		StatusTok:    binary.LittleEndian.Uint32(tdBuf[2*qtdBytes+qtdToken : 2*qtdBytes+qtdToken+4]),
 	}
 
 	// Stop the async schedule.
@@ -295,10 +295,7 @@ func (c *Controller) ControlIn(addr uint8, mps uint16, setup [8]byte, data []byt
 	d.Invalidate(dataPhysQTD, qtdBytes)
 	dtoken := binary.LittleEndian.Uint32(tdBuf[qtdBytes+qtdToken : qtdBytes+qtdToken+4])
 	residual := int((dtoken >> qtdBytesShift) & 0x7fff)
-	got := len(data) - residual
-	if got < 0 {
-		got = 0
-	}
+	got := max(len(data)-residual, 0)
 	if got > 0 {
 		d.Invalidate(dnPhys, got)
 		copy(data, dnBuf[:got])
@@ -337,7 +334,7 @@ func (c *Controller) Debug() XferDebug { return c.dbg }
 
 // USB standard request/descriptor constants.
 const (
-	reqDirIn        = 0x80 // device-to-host.
+	reqDirIn         = 0x80 // device-to-host.
 	reqGetDescriptor = 0x06
 	reqSetAddress    = 0x05
 

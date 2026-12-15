@@ -67,7 +67,7 @@ func (b *Bus) op(st, op uint32, phyAddr, regAddr uint8, value uint16) error {
 	reg.Write(b.Base+offCtrl, ctrl)
 	_ = reg.Read(b.Base + offCtrl)
 	_ = reg.Read(b.Base + offCtrl)
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		if reg.Read(b.Base+offCtrl)&ctrlFire == 0 {
 			return nil
 		}
@@ -76,7 +76,7 @@ func (b *Bus) op(st, op uint32, phyAddr, regAddr uint8, value uint16) error {
 }
 
 func (b *Bus) data() (uint16, error) {
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		data := reg.Read(b.Base + offData)
 		if data&dataIdle != 0 {
 			return uint16(data), nil

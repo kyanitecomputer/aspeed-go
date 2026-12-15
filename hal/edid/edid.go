@@ -94,13 +94,13 @@ func Parse(b []byte) (*EDID, error) {
 	if len(b) < BlockSize {
 		return nil, ErrShort
 	}
-	for i := 0; i < len(edidHeader); i++ {
+	for i := range len(edidHeader) {
 		if b[i] != edidHeader[i] {
 			return nil, ErrHeader
 		}
 	}
 	var sum byte
-	for i := 0; i < BlockSize; i++ {
+	for i := range BlockSize {
 		sum += b[i]
 	}
 	if sum != 0 {
@@ -126,7 +126,7 @@ func Parse(b []byte) (*EDID, error) {
 	}
 
 	// Detailed timing descriptors occupy bytes 54..125 (four 18-byte slots).
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		off := 54 + i*18
 		d := b[off : off+18]
 		if d[0] == 0 && d[1] == 0 {
@@ -143,7 +143,7 @@ func Parse(b []byte) (*EDID, error) {
 	for _, r := range establishedTimings(b[35], b[36], b[37]) {
 		addRes(r.W, r.H)
 	}
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		off := 38 + i*2
 		if r, ok := parseStandardTiming(b[off], b[off+1]); ok {
 			addRes(r.W, r.H)

@@ -65,17 +65,14 @@ func auxWrite(cmd, addr uint32, data []byte) (status byte, err error) {
 	if len(data) > 16 {
 		return 0, errors.New("aspeedgfx: AUX write too long")
 	}
-	n := len(data)
-	if n < 1 {
-		n = 1 // address-only transactions still carry one length unit
-	}
+	n := max(len(data), 1) // address-only transactions still carry one length unit
 	reg.Write(AST2700DPBase+offAUXAddrLen, uint32(n-1)<<24|addr)
 
 	var words [4]uint32
 	for i, b := range data {
 		words[i/4] |= uint32(b) << (8 * (i % 4))
 	}
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		reg.Write(AST2700DPBase+offAUXWData0+uint32(i)*4, words[i])
 	}
 
@@ -100,7 +97,7 @@ func auxRead(cmd, addr uint32, out []byte) (status byte, err error) {
 	for i := 0; i < (n+3)/4; i++ {
 		words[i] = reg.Read(AST2700DPBase + offAUXRData0 + uint32(i)*4)
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		out[i] = byte(words[i/4] >> (8 * (i % 4)))
 	}
 	return status, nil
@@ -112,7 +109,7 @@ func auxFire(cmd uint32) (status byte, err error) {
 	reg.Write(AST2700DPBase+offAUXReqCfg, cmd)
 
 	var st uint32
-	for spin := 0; spin < auxSpinBudget; spin++ {
+	for range auxSpinBudget {
 		st = reg.Read(AST2700DPBase+offDPIntStatus) & auxIntMask
 		if st != 0 {
 			break
@@ -146,11 +143,11 @@ func readEDIDBlock(offset byte, dst []byte) error {
 		return err
 	}
 
-	for chunk := 0; chunk < 8; chunk++ {
+	for chunk := range 8 {
 		buf := make([]byte, 16)
 		var status byte
 		var err error
-		for retry := 0; retry < auxDeferRetries; retry++ {
+		for range auxDeferRetries {
 			status, err = auxRead(auxI2CMRead, ddcI2CAddr, buf)
 			if err != nil {
 				return err
