@@ -1,20 +1,27 @@
-// Package ftgmac100 provides a poll-mode Faraday FTGMAC100 Ethernet driver.
+// Package ftgmac100 provides a poll-mode Faraday FTGMAC100 Ethernet driver for
+// the ASPEED AST2500 and AST2700 MACs.
 package ftgmac100
 
 import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"time"
 	"unsafe"
 
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
-// AST2700 FTGMAC100 base addresses.
+// FTGMAC100 base addresses.
 const (
 	AST2700MAC0 = 0x14050000
 	AST2700MAC1 = 0x14060000
 	AST2700MAC2 = 0x14070000
+
+	// AST2500MAC1 and AST2500MAC2 are the AST2500 datasheet's "Base address
+	// of Ethernet MAC #1/#2" (chapter 16).
+	AST2500MAC1 = 0x1e660000
+	AST2500MAC2 = 0x1e680000
 
 	offISR       = 0x000
 	offIER       = 0x004
@@ -46,11 +53,21 @@ const (
 	maccrRMII        = 1 << 20
 	maccrSWRst       = 1 << 31
 
-	descStride = 64
-	bufSize    = 1600
-	minFrame   = 60
-	maxFrame   = 1514
-	fcsLen     = 4
+	// maccrSpeed holds the bits that a software reset keeps and that only
+	// change with one (AST2500 datasheet, MAC50 bits 9 and 19).
+	maccrSpeed = maccrGigabit | maccrFast
+
+	// resetGap is the pause between the two software resets that the AST2500
+	// datasheet asks for (MAC50 bit 31, "delay at least 10 us").
+	resetGap = 20 * time.Microsecond
+
+	ast2500DescStride = 16
+	ast2700DescStride = 64
+	bufSize           = 1600
+	minFrame          = 60
+	maxFrame          = 1514
+	fcsLen            = 4
+	dmaAlign          = 16
 
 	txCount = 4
 	rxCount = 16
@@ -61,28 +78,57 @@ const (
 	txDescOwn   = 1 << 31
 
 	rxDescEDORR = 1 << 30
+	rxDescFRS   = 1 << 29
+	rxDescLRS   = 1 << 28
 	rxDescReady = 1 << 31
 	rxDescErr   = 1<<18 | 1<<19 | 1<<20 | 1<<21 | 1<<22
 
 	desc2AddrHighShift = 16
 
-	// DMABytes is the minimum DMA byte size required by [Device.Init].
-	DMABytes = txCount*descStride + rxCount*descStride + txCount*bufSize + rxCount*bufSize
+	// DMABytes is the DMA byte size that [Device.Init] accepts for every
+	// [Variant]. [Device.DMASize] is the size one variant needs.
+	DMABytes = txCount*ast2700DescStride + rxCount*ast2700DescStride + txCount*bufSize + rxCount*bufSize
 )
 
 // Errors returned by [Device].
 var (
 	ErrDMATooSmall = errors.New("ftgmac100: DMA buffer too small")
+	ErrDMAAlign    = errors.New("ftgmac100: DMA address not 16-byte aligned")
 	ErrBadFrame    = errors.New("ftgmac100: bad ethernet frame size")
 	ErrTXBusy      = errors.New("ftgmac100: transmit descriptor busy")
 	ErrReset       = errors.New("ftgmac100: reset timeout")
 	ErrBadLink     = errors.New("ftgmac100: unsupported link mode")
 )
 
+// Variant selects the register and descriptor layout of the SoC's FTGMAC100.
+type Variant uint8
+
+const (
+	// VariantAST2700 is the zero value, the layout this package began with:
+	// 64-bit ring base addresses in the *Hi registers and 64-byte descriptors.
+	VariantAST2700 Variant = iota
+
+	// VariantAST2500 has 32-bit ring base addresses and the 16-byte
+	// descriptors of the datasheet. A speed change needs a software reset.
+	VariantAST2500
+)
+
 // Link describes the Ethernet MAC link mode.
 type Link struct {
 	SpeedMbps  int
 	FullDuplex bool
+}
+
+// Stats counts what the driver moved since [Device.Init].
+type Stats struct {
+	TxFrames  uint64
+	TxBytes   uint64
+	TxBusy    uint64 // frames refused because the ring was full
+	RxFrames  uint64
+	RxBytes   uint64
+	RxErrors  uint64 // frames the MAC flagged as bad, dropped
+	RxSplit   uint64 // frames that spanned several descriptors, dropped
+	RxTrimmed uint64 // frames longer than the caller's buffer
 }
 
 // DMAOps provides optional cache maintenance for DMA buffers.
@@ -100,91 +146,67 @@ type DMAOps struct {
 
 // Device is an FTGMAC100 Ethernet MAC using caller-provided DMA memory.
 type Device struct {
-	Base uint32
-	MAC  [6]byte
-	Link Link
-	DMA  DMAOps
+	Base    uint32
+	Variant Variant
+	MAC     [6]byte
+	Link    Link
+	DMA     DMAOps
 
 	dmaAddr uint64
 	dma     []byte
+	stride  int
 	txIdx   int
 	rxIdx   int
+	stats   Stats
 }
 
-// DMASize returns the minimum DMA byte size required by [Device.Init].
+// DMASize returns the minimum DMA byte size required by [Device.Init] for
+// any variant.
 func DMASize() int {
 	return DMABytes
 }
 
-// Init initializes the MAC and descriptor rings.
-func (d *Device) Init(dmaAddr uint64, dma []byte) error {
-	if len(dma) < DMASize() {
-		return ErrDMATooSmall
-	}
-	d.dmaAddr = dmaAddr
-	d.dma = dma[:DMASize()]
-	clear(d.dma)
-
-	if err := d.reset(); err != nil {
-		return err
-	}
-	d.writeMAC()
-
-	reg.Write(d.Base+offIER, 0)
-	reg.Write(d.Base+offISR, intAll)
-	// Leave TM (0x58, "Control Mode Register") at its reset value: the datasheet
-	// marks it internal-test-only and the vendor u-boot and Linux drivers never
-	// write it.
-
-	for i := range txCount {
-		if i == txCount-1 {
-			d.putDesc0(d.txDesc(i), txDescEDOTR)
-		}
-	}
-	for i := range rxCount {
-		addr := d.rxBufAddr(i)
-		d.putDesc2(d.rxDesc(i), uint32((addr>>32)&0x7)<<desc2AddrHighShift)
-		d.putDesc3(d.rxDesc(i), uint32(addr))
-		if i == rxCount-1 {
-			d.putDesc0(d.rxDesc(i), rxDescEDORR)
-		}
-	}
-
-	reg.Write(d.Base+offNPTXRBadR, uint32(d.txDescAddr(0)))
-	reg.Write(d.Base+offTXRBadRHi, uint32(d.txDescAddr(0)>>32))
-	reg.Write(d.Base+offRXRBadR, uint32(d.rxDescAddr(0)))
-	reg.Write(d.Base+offRXRBadRHi, uint32(d.rxDescAddr(0)>>32))
-
-	// Match the vendor u-boot ftgmac100 driver: program only the TX/RX
-	// descriptor-size fields [19:12] and leave the DMA burst-size fields at
-	// their reset value.
-	descUnits := uint32(descStride / 8)
-	dblac := reg.Read(d.Base+offDBLAC) &^ (uint32(0xff) << 12)
-	dblac |= descUnits << 12 // RXDES_SIZE
-	dblac |= descUnits << 16 // TXDES_SIZE
-	reg.Write(d.Base+offDBLAC, dblac)
-	reg.Write(d.Base+offAPTC, 1)
-	reg.Write(d.Base+offRBSR, bufSize)
-
-	d.dmaClean(0, len(d.dma))
-
-	maccr, err := d.maccr()
-	if err != nil {
-		return err
-	}
-	reg.Write(d.Base+offMACCR, maccr)
-	return nil
+// DMASize returns the DMA byte size that [Device.Init] needs for d's variant.
+func (d *Device) DMASize() int {
+	stride := d.descStride()
+	return txCount*stride + rxCount*stride + txCount*bufSize + rxCount*bufSize
 }
 
-// SetLink updates the MAC speed and duplex mode.
+// Init initializes the MAC and descriptor rings. dmaAddr, the bus address of
+// dma, must be 16-byte aligned.
+func (d *Device) Init(dmaAddr uint64, dma []byte) error {
+	d.stride = d.descStride()
+	if len(dma) < d.DMASize() {
+		return ErrDMATooSmall
+	}
+	if dmaAddr%dmaAlign != 0 {
+		return ErrDMAAlign
+	}
+	d.dmaAddr = dmaAddr
+	d.dma = dma[:d.DMASize()]
+	d.stats = Stats{}
+	return d.start()
+}
+
+// SetLink updates the MAC speed and duplex mode. On the AST2500 the speed
+// bits only take effect with a software reset, which also restarts the rings:
+// frames in flight are lost.
 func (d *Device) SetLink(link Link) error {
 	d.Link = link
 	maccr, err := d.maccr()
 	if err != nil {
 		return err
 	}
+	if d.Variant == VariantAST2500 && d.dma != nil {
+		return d.start()
+	}
 	reg.Write(d.Base+offMACCR, maccr)
 	return nil
+}
+
+// Stats returns the frame counters.
+func (d *Device) Stats() Stats {
+	return d.stats
 }
 
 // HardwareAddr6 returns the configured MAC address.
@@ -197,9 +219,10 @@ func (d *Device) SendOffsetEthFrame(frame []byte) error {
 	if len(frame) > maxFrame || len(frame) == 0 {
 		return ErrBadFrame
 	}
-	d.dmaInvalidate(d.txDescOff(d.txIdx), descStride)
+	d.dmaInvalidate(d.txDescOff(d.txIdx), d.stride)
 	desc := d.txDesc(d.txIdx)
 	if d.desc0(desc)&txDescOwn != 0 {
+		d.stats.TxBusy++
 		return ErrTXBusy
 	}
 	n := max(len(frame), minFrame)
@@ -212,10 +235,12 @@ func (d *Device) SendOffsetEthFrame(frame []byte) error {
 	d.putDesc2(desc, uint32((addr>>32)&0x7)<<desc2AddrHighShift)
 	d.putDesc3(desc, uint32(addr))
 	d.putDesc0(desc, edotr|txDescFTS|txDescLTS|txDescOwn|uint32(n))
-	d.dmaClean(d.txDescOff(d.txIdx), descStride)
+	d.dmaClean(d.txDescOff(d.txIdx), d.stride)
 	d.dmaClean(d.txBufOff(d.txIdx), bufSize)
 	reg.Write(d.Base+offNPTXPD, 1)
 	d.txIdx = (d.txIdx + 1) % txCount
+	d.stats.TxFrames++
+	d.stats.TxBytes += uint64(len(frame))
 	return nil
 }
 
@@ -224,7 +249,7 @@ func (d *Device) SetEthRecvHandler(handler func([]byte)) {}
 
 // EthPoll receives one Ethernet frame into buf if available.
 func (d *Device) EthPoll(buf []byte) (ethFrameOff, ethernetBytes int, err error) {
-	d.dmaInvalidate(d.rxDescOff(d.rxIdx), descStride)
+	d.dmaInvalidate(d.rxDescOff(d.rxIdx), d.stride)
 	desc := d.rxDesc(d.rxIdx)
 	d0 := d.desc0(desc)
 	if d0&rxDescReady == 0 {
@@ -232,10 +257,15 @@ func (d *Device) EthPoll(buf []byte) (ethFrameOff, ethernetBytes int, err error)
 	}
 	defer func() {
 		d.putDesc0(desc, d0&rxDescEDORR)
-		d.dmaClean(d.rxDescOff(d.rxIdx), descStride)
+		d.dmaClean(d.rxDescOff(d.rxIdx), d.stride)
 		d.rxIdx = (d.rxIdx + 1) % rxCount
 	}()
 	if d0&rxDescErr != 0 {
+		d.stats.RxErrors++
+		return 0, 0, nil
+	}
+	if d0&(rxDescFRS|rxDescLRS) != rxDescFRS|rxDescLRS {
+		d.stats.RxSplit++
 		return 0, 0, nil
 	}
 	n := int(d0 & 0x3fff)
@@ -248,8 +278,11 @@ func (d *Device) EthPoll(buf []byte) (ethFrameOff, ethernetBytes int, err error)
 	d.dmaInvalidate(d.rxBufOff(d.rxIdx), bufSize)
 	if n > len(buf) {
 		n = len(buf)
+		d.stats.RxTrimmed++
 	}
 	copy(buf, d.rxBuf(d.rxIdx)[:n])
+	d.stats.RxFrames++
+	d.stats.RxBytes += uint64(n)
 	return 0, n, nil
 }
 
@@ -258,8 +291,79 @@ func (d *Device) MaxFrameSizeAndOffset() (maxFrameSize int, frameOff int) {
 	return maxFrame, 0
 }
 
-func (d *Device) reset() error {
-	reg.SetBits32(uintptr(d.Base+offMACCR), maccrSWRst)
+// start resets the MAC and brings up the rings with the current link mode.
+func (d *Device) start() error {
+	maccr, err := d.maccr()
+	if err != nil {
+		return err
+	}
+	if err := d.reset(maccr & maccrSpeed); err != nil {
+		return err
+	}
+	clear(d.dma)
+	d.txIdx, d.rxIdx = 0, 0
+	d.writeMAC()
+
+	reg.Write(d.Base+offIER, 0)
+	reg.Write(d.Base+offISR, intAll)
+	// Leave TM (0x58, "Control Mode Register") at its reset value: the datasheet
+	// marks it internal-test-only and the vendor u-boot and Linux drivers never
+	// write it.
+
+	d.putDesc0(d.txDesc(txCount-1), txDescEDOTR)
+	for i := range rxCount {
+		addr := d.rxBufAddr(i)
+		d.putDesc2(d.rxDesc(i), uint32((addr>>32)&0x7)<<desc2AddrHighShift)
+		d.putDesc3(d.rxDesc(i), uint32(addr))
+		if i == rxCount-1 {
+			d.putDesc0(d.rxDesc(i), rxDescEDORR)
+		}
+	}
+
+	reg.Write(d.Base+offNPTXRBadR, uint32(d.txDescAddr(0)))
+	reg.Write(d.Base+offRXRBadR, uint32(d.rxDescAddr(0)))
+	if d.Variant == VariantAST2700 {
+		reg.Write(d.Base+offTXRBadRHi, uint32(d.txDescAddr(0)>>32))
+		reg.Write(d.Base+offRXRBadRHi, uint32(d.rxDescAddr(0)>>32))
+	}
+
+	// Match the vendor u-boot ftgmac100 driver: program only the TX/RX
+	// descriptor-size fields [19:12] and leave the DMA burst-size fields at
+	// their reset value.
+	descUnits := uint32(d.stride / 8)
+	dblac := reg.Read(d.Base+offDBLAC) &^ (uint32(0xff) << 12)
+	dblac |= descUnits << 12 // RXDES_SIZE
+	dblac |= descUnits << 16 // TXDES_SIZE
+	reg.Write(d.Base+offDBLAC, dblac)
+	reg.Write(d.Base+offAPTC, 1)
+	reg.Write(d.Base+offRBSR, bufSize)
+
+	d.dmaClean(0, len(d.dma))
+
+	reg.Write(d.Base+offMACCR, maccr)
+	return nil
+}
+
+// reset runs the software reset with the speed bits already in place. The
+// AST2500 datasheet (16.5.1, steps 2 and 3) wants it twice, 10 us apart.
+func (d *Device) reset(speed uint32) error {
+	if d.Variant != VariantAST2500 {
+		reg.SetBits32(uintptr(d.Base+offMACCR), maccrSWRst)
+		return d.waitReset()
+	}
+	for i := range 2 {
+		if i > 0 {
+			time.Sleep(resetGap)
+		}
+		reg.Write(d.Base+offMACCR, speed|maccrSWRst)
+		if err := d.waitReset(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Device) waitReset() error {
 	for range 1000000 {
 		if reg.Read(d.Base+offMACCR)&maccrSWRst == 0 {
 			return nil
@@ -296,40 +400,41 @@ func (d *Device) maccr() (uint32, error) {
 	return maccr, nil
 }
 
-func (d *Device) txDesc(i int) []byte { return d.dma[i*descStride:][:descStride] }
-func (d *Device) rxDesc(i int) []byte { return d.dma[txCount*descStride+i*descStride:][:descStride] }
+func (d *Device) descStride() int {
+	if d.Variant == VariantAST2500 {
+		return ast2500DescStride
+	}
+	return ast2700DescStride
+}
+
+func (d *Device) txDesc(i int) []byte { return d.dma[i*d.stride:][:d.stride] }
+func (d *Device) rxDesc(i int) []byte {
+	return d.dma[txCount*d.stride+i*d.stride:][:d.stride]
+}
 
 func (d *Device) txBuf(i int) []byte {
-	off := txCount*descStride + rxCount*descStride + i*bufSize
-	return d.dma[off:][:bufSize]
+	return d.dma[d.txBufOff(i):][:bufSize]
 }
 
 func (d *Device) rxBuf(i int) []byte {
-	off := txCount*descStride + rxCount*descStride + txCount*bufSize + i*bufSize
-	return d.dma[off:][:bufSize]
+	return d.dma[d.rxBufOff(i):][:bufSize]
 }
 
-func (d *Device) txDescAddr(i int) uint64 { return d.dmaAddr + uint64(i*descStride) }
-func (d *Device) rxDescAddr(i int) uint64 { return d.dmaAddr + uint64(txCount*descStride+i*descStride) }
-
-func (d *Device) txBufAddr(i int) uint64 {
-	return d.dmaAddr + uint64(txCount*descStride+rxCount*descStride+i*bufSize)
-}
-
-func (d *Device) rxBufAddr(i int) uint64 {
-	return d.dmaAddr + uint64(txCount*descStride+rxCount*descStride+txCount*bufSize+i*bufSize)
-}
+func (d *Device) txDescAddr(i int) uint64 { return d.dmaAddr + uint64(d.txDescOff(i)) }
+func (d *Device) rxDescAddr(i int) uint64 { return d.dmaAddr + uint64(d.rxDescOff(i)) }
+func (d *Device) txBufAddr(i int) uint64  { return d.dmaAddr + uint64(d.txBufOff(i)) }
+func (d *Device) rxBufAddr(i int) uint64  { return d.dmaAddr + uint64(d.rxBufOff(i)) }
 
 func (d *Device) desc0(desc []byte) uint32       { return binary.LittleEndian.Uint32(desc[0:4]) }
 func (d *Device) putDesc0(desc []byte, v uint32) { binary.LittleEndian.PutUint32(desc[0:4], v) }
 func (d *Device) putDesc2(desc []byte, v uint32) { binary.LittleEndian.PutUint32(desc[8:12], v) }
 func (d *Device) putDesc3(desc []byte, v uint32) { binary.LittleEndian.PutUint32(desc[12:16], v) }
 
-func (d *Device) txDescOff(i int) int { return i * descStride }
-func (d *Device) rxDescOff(i int) int { return txCount*descStride + i*descStride }
-func (d *Device) txBufOff(i int) int  { return txCount*descStride + rxCount*descStride + i*bufSize }
+func (d *Device) txDescOff(i int) int { return i * d.stride }
+func (d *Device) rxDescOff(i int) int { return txCount*d.stride + i*d.stride }
+func (d *Device) txBufOff(i int) int  { return txCount*d.stride + rxCount*d.stride + i*bufSize }
 func (d *Device) rxBufOff(i int) int {
-	return txCount*descStride + rxCount*descStride + txCount*bufSize + i*bufSize
+	return txCount*d.stride + rxCount*d.stride + txCount*bufSize + i*bufSize
 }
 
 func (d *Device) dmaClean(off, size int) {
