@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+// Copyright (c) The Kyanite Authors
+
+package ftgmac100
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+)
+
+// newTestDevice returns a device with its rings laid out but no register
+// access done, so descriptor handling can run on the host.
+func newTestDevice(v Variant) *Device {
+	d := &Device{Variant: v}
+	d.stride = d.descStride()
+	d.dma = make([]byte, d.DMASize())
+	d.dmaAddr = 0x80100000
+	return d
+}
+
+func TestLayout(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		variant    Variant
+		wantStride int
+	}{
+		{"AST2500", VariantAST2500, 16},
+		{"AST2700", VariantAST2700, 64},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := newTestDevice(tt.variant)
+			if d.stride != tt.wantStride {
+				t.Fatalf("stride = %d, want %d", d.stride, tt.wantStride)
+			}
+			if d.DMASize() > DMABytes {
+				t.Fatalf("DMASize %d exceeds DMABytes %d", d.DMASize(), DMABytes)
+			}
+			if got := d.rxBufOff(rxCount-1) + bufSize; got != d.DMASize() {
+				t.Fatalf("rings end at %d, DMASize is %d", got, d.DMASize())
+			}
+			for i := range txCount {
+				if d.txDescAddr(i)%dmaAlign != 0 {
+					t.Errorf("tx descriptor %d at %#x is not 16-byte aligned", i, d.txDescAddr(i))
+				}
+			}
+			for i := range rxCount {
+				if d.rxDescAddr(i)%dmaAlign != 0 {
+					t.Errorf("rx descriptor %d at %#x is not 16-byte aligned", i, d.rxDescAddr(i))
+				}
+			}
+			if d.txDescOff(txCount) != d.rxDescOff(0) || d.rxDescOff(rxCount) != d.txBufOff(0) {
+				t.Error("descriptor rings are not contiguous")
+			}
+		})
+	}
+}
+
+func TestInitRejectsBadMemory(t *testing.T) {
+	tests := []struct {
+		name    string
+		variant Variant
+		addr    uint64
+		size    int
+		want    error
+	}{
+		{"AST2500 too small", VariantAST2500, 0x80100000, 1000, ErrDMATooSmall},
+		{"AST2700 too small", VariantAST2700, 0x80100000, (&Device{}).DMASize() - 1, ErrDMATooSmall},
+		{"misaligned", VariantAST2500, 0x80100008, DMABytes, ErrDMAAlign},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &Device{Variant: tt.variant}
+			if err := d.Init(tt.addr, make([]byte, tt.size)); !errors.Is(err, tt.want) {
+				t.Fatalf("Init = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestMACCR(t *testing.T) {
+	tests := []struct {
+		name      string
+		link      Link
+		want      uint32 // the link-dependent bits
+		wantSpeed uint32
+		wantErr   error
+	}{
+		{"default is gigabit full", Link{}, maccrGigabit | maccrFullDuplex, maccrGigabit, nil},
+		{"1000 full", Link{1000, true}, maccrGigabit | maccrFullDuplex, maccrGigabit, nil},
+		{"100 full", Link{100, true}, maccrFast | maccrFullDuplex, maccrFast, nil},
+		{"100 half", Link{100, false}, maccrFast, maccrFast, nil},
+		{"10 half", Link{10, false}, 0, 0, nil},
+		{"10 full", Link{10, true}, maccrFullDuplex, 0, nil},
+		{"2500", Link{2500, true}, 0, 0, ErrBadLink},
+	}
+	const linkBits = maccrGigabit | maccrFast | maccrFullDuplex
+	const enable = maccrTXMAC | maccrRXMAC | maccrTXDMA | maccrRXDMA | maccrCRCAppend | maccrRMVLAN | maccrRXRunt | maccrRXBroadcast
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &Device{Link: tt.link}
+			got, err := d.maccr()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("maccr error = %v, want %v", err, tt.wantErr)
+			}
+			if err != nil {
+				return
+			}
+			if got&linkBits != tt.want {
+				t.Errorf("link bits = %#x, want %#x", got&linkBits, tt.want)
+			}
+			if got&maccrSpeed != tt.wantSpeed {
+				t.Errorf("speed bits = %#x, want %#x", got&maccrSpeed, tt.wantSpeed)
+			}
+			if got&enable != enable {
+				t.Errorf("maccr %#x does not enable the MAC and DMA", got)
+			}
+			if got&maccrSWRst != 0 {
+				t.Error("maccr has the reset bit set")
+			}
+		})
+	}
+}
+
+// rxFrame fills receive descriptor i as the MAC would.
+func rxFrame(d *Device, i int, flags uint32, length int, payload []byte) {
+	desc := d.rxDesc(i)
+	d.putDesc0(desc, d.desc0(desc)&rxDescEDORR|flags|uint32(length))
+	copy(d.rxBuf(i), payload)
+}
+
+func TestEthPoll(t *testing.T) {
+	const single = rxDescReady | rxDescFRS | rxDescLRS
+	frame := bytes.Repeat([]byte{0xab}, 60)
+	withFCS := append(bytes.Clone(frame), 1, 2, 3, 4)
+
+	tests := []struct {
+		name      string
+		flags     uint32
+		length    int
+		buf       int
+		wantN     int
+		wantStats Stats
+	}{
+		{"nothing ready", 0, 0, 2048, 0, Stats{}},
+		{"one frame, FCS stripped", single, len(withFCS), 2048, 60, Stats{RxFrames: 1, RxBytes: 60}},
+		{"CRC error", single | 1<<19, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
+		{"receive error", single | 1<<18, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
+		{"frame too long", single | 1<<20, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
+		{"runt", single | 1<<21, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
+		{"spans descriptors", rxDescReady | rxDescFRS, len(withFCS), 2048, 0, Stats{RxSplit: 1}},
+		{"continuation", rxDescReady | rxDescLRS, len(withFCS), 2048, 0, Stats{RxSplit: 1}},
+		{"short caller buffer", single, len(withFCS), 20, 20, Stats{RxFrames: 1, RxBytes: 20, RxTrimmed: 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := newTestDevice(VariantAST2500)
+			rxFrame(d, 0, tt.flags, tt.length, withFCS)
+			buf := make([]byte, tt.buf)
+			_, n, err := d.EthPoll(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n != tt.wantN {
+				t.Fatalf("EthPoll n = %d, want %d", n, tt.wantN)
+			}
+			if n > 0 && !bytes.Equal(buf[:n], frame[:n]) {
+				t.Error("payload differs")
+			}
+			if d.Stats() != tt.wantStats {
+				t.Errorf("stats = %+v, want %+v", d.Stats(), tt.wantStats)
+			}
+			wantIdx := 0
+			if tt.flags&rxDescReady != 0 {
+				wantIdx = 1
+			}
+			if d.rxIdx != wantIdx {
+				t.Errorf("rxIdx = %d, want %d", d.rxIdx, wantIdx)
+			}
+			if tt.flags&rxDescReady != 0 && d.desc0(d.rxDesc(0))&rxDescReady != 0 {
+				t.Error("descriptor was not handed back to the MAC")
+			}
+		})
+	}
+}
+
+func TestEthPollWrapsAndKeepsEndOfRing(t *testing.T) {
+	d := newTestDevice(VariantAST2500)
+	d.putDesc0(d.rxDesc(rxCount-1), rxDescEDORR)
+	d.rxIdx = rxCount - 1
+	rxFrame(d, rxCount-1, rxDescReady|rxDescFRS|rxDescLRS, 64, make([]byte, 64))
+	if _, n, err := d.EthPoll(make([]byte, 2048)); err != nil || n != 60 {
+		t.Fatalf("EthPoll = %d, %v", n, err)
+	}
+	if d.rxIdx != 0 {
+		t.Errorf("rxIdx = %d, want 0 after the last descriptor", d.rxIdx)
+	}
+	if got := d.desc0(d.rxDesc(rxCount - 1)); got != rxDescEDORR {
+		t.Errorf("last descriptor = %#x, want only the end-of-ring bit", got)
+	}
+}
