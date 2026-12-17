@@ -94,7 +94,7 @@ func auxRead(cmd, addr uint32, out []byte) (status byte, err error) {
 	}
 
 	var words [4]uint32
-	for i := 0; i < (n+3)/4; i++ {
+	for i := range (n + 3) / 4 {
 		words[i] = reg.Read(AST2700DPBase + offAUXRData0 + uint32(i)*4)
 	}
 	for i := range n {

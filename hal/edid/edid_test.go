@@ -1,6 +1,9 @@
 package edid
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 // buildEDID assembles a valid 128-byte EDID base block with a single preferred
 // detailed timing descriptor and a fixed-up checksum.
@@ -94,17 +97,17 @@ func TestParseHeaderAndChecksum(t *testing.T) {
 
 	bad := append([]byte(nil), b...)
 	bad[0] = 0x11
-	if _, err := Parse(bad); err != ErrHeader {
+	if _, err := Parse(bad); !errors.Is(err, ErrHeader) {
 		t.Errorf("bad header: got %v, want ErrHeader", err)
 	}
 
 	bad = append([]byte(nil), b...)
 	bad[127] ^= 0xFF
-	if _, err := Parse(bad); err != ErrChecksum {
+	if _, err := Parse(bad); !errors.Is(err, ErrChecksum) {
 		t.Errorf("bad checksum: got %v, want ErrChecksum", err)
 	}
 
-	if _, err := Parse(b[:64]); err != ErrShort {
+	if _, err := Parse(b[:64]); !errors.Is(err, ErrShort) {
 		t.Errorf("short: got %v, want ErrShort", err)
 	}
 }
