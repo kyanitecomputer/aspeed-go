@@ -72,7 +72,7 @@ func (c *Controller) Init() error {
 	// Disable SAFS mode-select so user PIO reaches the flash.
 	reg.Write(c.Base+offMisc, 0)
 
-	for cs := 0; cs < c.MaxCS; cs++ {
+	for cs := range c.MaxCS {
 		startOff, size, ok := SegmentDecode(c.SoC, reg.Read(c.Base+uint32(offSeg0+cs*4)))
 		if !ok {
 			return ErrBadSegment

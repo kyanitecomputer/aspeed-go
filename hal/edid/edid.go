@@ -94,7 +94,7 @@ func Parse(b []byte) (*EDID, error) {
 	if len(b) < BlockSize {
 		return nil, ErrShort
 	}
-	for i := range len(edidHeader) {
+	for i := range edidHeader {
 		if b[i] != edidHeader[i] {
 			return nil, ErrHeader
 		}
