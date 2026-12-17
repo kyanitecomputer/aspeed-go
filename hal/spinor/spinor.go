@@ -34,6 +34,7 @@ const (
 	programTimeout = 1 * time.Second
 )
 
+// Errors returned by the SPI NOR driver.
 var (
 	ErrOutOfRange  = errors.New("spinor: out of range")
 	ErrTimeout     = errors.New("spinor: operation timeout")

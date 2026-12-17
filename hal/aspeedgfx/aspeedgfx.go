@@ -9,6 +9,7 @@ import (
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
+// AST2700 register block bases and the GFX interrupt number.
 const (
 	AST2700GFXBase   = 0x12c09000
 	AST2700SCU0Base  = 0x12c02000
@@ -71,7 +72,7 @@ const (
 	ctrlXRGB8888  = 0x2 << 7
 	ctrlRGB565    = 0x0 << 7
 
-	CTRL_XRGB8888 = ctrlXRGB8888
+	CTRL_XRGB8888 = ctrlXRGB8888 //nolint:staticcheck // ST1003: exported name kept for API compatibility
 	ctrlVBlankEn  = 1 << 30
 	ctrlVBlankSts = 1 << 31
 
@@ -183,10 +184,9 @@ func (c *Controller) Enable() {
 	reg.SetBits32(AST2700SCU1Base+offSCU1DPDAC, 1<<10)
 	TakeoverDP()
 	reg.SetBits32(uintptr(c.Base+offCtrl1), ctrlEnable)
-	// Write CTRL2 outright (not RMW): only bit0 (DAC power-on) is documented;
-	// the BootMCU leaves garbage in the undocumented upper bits (e.g. 0xffeddd00,
-	// where bits[31:20] act as VBLANK_LINE) which can blank the output. Our CRT
-	// reset does not clear it, so set a clean value.
+	// Write CTRL2 outright, not read-modify-write: the BootMCU leaves garbage in
+	// its undocumented upper bits (0xffeddd00: bits [31:20] are VBLANK_LINE)
+	// that blanks the output, and the CRT reset does not clear it.
 	reg.Write(c.Base+offCtrl2, ctrlDACEnable)
 	reg.Write(c.Base+offCursor0, 0x3f3f)
 	reg.Write(c.Base+offCursor1, 0x0fff1fff)

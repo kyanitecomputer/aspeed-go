@@ -7,6 +7,7 @@ import (
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
+// OTP controller base addresses on the AST2700.
 const (
 	AST2700BootMCUBase = 0x14c07000
 	AST2700CPUDieBase  = 0x30c07000
@@ -32,6 +33,7 @@ const (
 	timeoutLoops   = 10000
 )
 
+// Start and end offsets of the OTP regions.
 const (
 	ROMStart      = 0x0000
 	ROMEnd        = 0x03e0
@@ -55,17 +57,20 @@ const (
 	HWPUFEnd      = 0x2000
 )
 
+// Errors returned by [Controller].
 var (
 	ErrTimeout       = errors.New("otp: command timeout")
 	ErrInvalidLength = errors.New("otp: invalid length")
 	ErrCommandFailed = errors.New("otp: command failed")
 )
 
+// Controller is an ASPEED OTP controller.
 type Controller struct {
 	Base       uint32
 	ECCEnabled bool
 }
 
+// Init unlocks the controller and reads the ECC strap into ECCEnabled.
 func (c *Controller) Init() error {
 	reg.Write(c.Base+offKey, password)
 	enabled, err := c.readECCStrap()
@@ -76,6 +81,7 @@ func (c *Controller) Init() error {
 	return nil
 }
 
+// ReadWord reads the 16-bit word at offset.
 func (c *Controller) ReadWord(offset uint32) (uint16, error) {
 	c.writeECCMode()
 	reg.Write(c.Base+offAddr, offset)
@@ -86,6 +92,7 @@ func (c *Controller) ReadWord(offset uint32) (uint16, error) {
 	return uint16(reg.Read(c.Base + offRData)), nil
 }
 
+// ReadWords fills out with consecutive words starting at offset.
 func (c *Controller) ReadWords(offset uint32, out []uint16) error {
 	for i := range out {
 		word, err := c.ReadWord(offset + uint32(i))
@@ -97,6 +104,8 @@ func (c *Controller) ReadWords(offset uint32, out []uint16) error {
 	return nil
 }
 
+// ReadBytes fills out with the little-endian bytes of the words starting at
+// offset.
 func (c *Controller) ReadBytes(offset uint32, out []byte) error {
 	for i := 0; i < len(out); i += 2 {
 		word, err := c.ReadWord(offset + uint32(i/2))
@@ -111,6 +120,7 @@ func (c *Controller) ReadBytes(offset uint32, out []byte) error {
 	return nil
 }
 
+// ProgramWord programs the 16-bit word at offset.
 func (c *Controller) ProgramWord(offset uint32, data uint16) error {
 	c.writeECCMode()
 	reg.Write(c.Base+offAddr, offset)
@@ -119,6 +129,8 @@ func (c *Controller) ProgramWord(offset uint32, data uint16) error {
 	return c.waitComplete()
 }
 
+// ProgramWords programs consecutive words starting at offset. The length must
+// be 1 or an even number up to 8, else it returns [ErrInvalidLength].
 func (c *Controller) ProgramWords(offset uint32, data []uint16) error {
 	if len(data) == 1 {
 		return c.ProgramWord(offset, data[0])

@@ -8,6 +8,8 @@ import (
 )
 
 const (
+	// PHYID is the value of the PHY identifier registers (ID1, ID2) that
+	// [Init] expects.
 	PHYID = 0xc0ff0421
 
 	regBMCR   = 0x00
@@ -59,6 +61,7 @@ const (
 	ledBlkEvt10MRX   = 1 << 5
 )
 
+// Errors returned by the AN8801R driver.
 var (
 	ErrBadID   = errors.New("an8801r: unexpected phy id")
 	ErrNoLink  = errors.New("an8801r: link down")

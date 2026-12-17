@@ -4,6 +4,7 @@ package ast2700net
 import "src.kyanite.computer/aspeed-go/reg"
 
 const (
+	// SCUIOBase is the base address of the AST2700 IO die SCU.
 	SCUIOBase = 0x14c02000
 
 	offProtect   = 0x000

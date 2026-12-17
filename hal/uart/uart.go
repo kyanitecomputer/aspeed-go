@@ -35,10 +35,18 @@ func (u UART) Init115200() {
 	reg.Write(u.Base+iirFcr, fcrEnable|fcrRxReset|fcrTxReset)
 }
 
+// wait spins until a bit in mask is set in the line status register.
+func (u UART) wait(mask uint32) {
+	for {
+		if reg.Read(u.Base+lsr)&mask != 0 {
+			return
+		}
+	}
+}
+
 // Tx writes one byte after waiting for TX holding register empty.
 func (u UART) Tx(b byte) {
-	for reg.Read(u.Base+lsr)&lsrTHRE == 0 {
-	}
+	u.wait(lsrTHRE)
 	reg.Write(u.Base+rbrThr, uint32(b))
 }
 
@@ -47,7 +55,6 @@ func (u UART) Write(p []byte) (int, error) {
 	for _, b := range p {
 		u.Tx(b)
 	}
-	for reg.Read(u.Base+lsr)&lsrTEMT == 0 {
-	}
+	u.wait(lsrTEMT)
 	return len(p), nil
 }

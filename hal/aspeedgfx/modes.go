@@ -6,6 +6,8 @@ import "src.kyanite.computer/aspeed-go/hal/edid"
 // DISPLAY_FORMAT word (DMEM 0xde0). These values match the ASPEED reference
 // enumeration (Linux drm/ast ast_drv.h ASTDP_* defines); the DPMCU derives the
 // Main Stream Attributes (link timing) for each index.
+//
+//nolint:staticcheck // ST1003: exported names kept for API compatibility
 const (
 	ASTDP_640x480_60   uint8 = 0x00
 	ASTDP_800x600_60   uint8 = 0x05
@@ -130,7 +132,7 @@ func CRT1CLKParam(pixelKHz, xdclkKHz int) (param uint32, r, n int, ok bool) {
 
 	bestErr := -1
 	for nn := 1; nn <= crtClkRNMax; nn++ {
-		// rr = round(pixelKHz * nn / half)
+		// Round pixelKHz*nn/half to the nearest integer.
 		rr := (pixelKHz*nn + half/2) / half
 		if rr < 1 || rr > nn || rr > crtClkRNMax {
 			continue

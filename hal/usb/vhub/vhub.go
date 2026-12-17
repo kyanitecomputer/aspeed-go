@@ -75,9 +75,6 @@ const (
 	irqDevice1        = 1 << 9
 	irqEPPoolAckStall = 1 << 16
 	irqEPPoolNak      = 1 << 17
-
-	// irqACKAll acknowledges every hub/bus interrupt source.
-	irqACKAll = 0x1ff
 )
 
 // SW_RESET (0x20) bits.
@@ -312,10 +309,8 @@ func (c *Controller) InitSteps() []Step {
 	time.Sleep(10 * time.Millisecond) // PLL lock
 	steps = append(steps, Step{Name: "wait 10ms for PLL lock"})
 
-	// Deassert reset — both this controller AND the shared USB2 PHY reset
-	// (PORTx_VHUB). The PHY gates the UTMI clock that feeds the vHub device
-	// core; without releasing it the core registers (CTRL, SW_RESET) never
-	// clock and silently drop writes.
+	// Release the shared USB2 PHY reset (PORTx_VHUB) with this controller's: the
+	// PHY gates the UTMI clock, and without it CTRL and SW_RESET drop writes.
 	{
 		mask := p.ResetBit | p.PHYResetBit
 		before := rd(scuRstCtrl2)

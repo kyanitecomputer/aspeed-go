@@ -204,8 +204,7 @@ func New(p Port) *Controller { return &Controller{port: p} }
 // Port returns the controller's port descriptor.
 func (c *Controller) Port() Port { return c.port }
 
-func (c *Controller) r(off uint32) uint32    { return reg.Read(c.port.Base + off) }
-func (c *Controller) w(off uint32, v uint32) { reg.Write(c.port.Base+off, v) }
+func (c *Controller) r(off uint32) uint32 { return reg.Read(c.port.Base + off) }
 
 // op reads an operational register (relative to base+CAPLENGTH).
 func (c *Controller) op(off uint32) uint32 { return reg.Read(c.port.Base + c.caplen + off) }
@@ -341,10 +340,9 @@ func (c *Controller) InitSteps() []Step {
 		}
 	}
 
-	// Power up the shared USB2 PHY through the sibling vHub that owns it. The PHY
-	// tuning above only sets analog trims; the PHY does not actually clock until
-	// its owning vHub's SRAM-access is enabled and its CTRL PHY_CLK/PHY_RESET_DIS
-	// bits are set. Without this the EHCI port never sees a device connect.
+	// The shared PHY only clocks once its owning sibling vHub has SRAM access
+	// and CTRL PHY_CLK/PHY_RESET_DIS set; the tuning above sets analog trims
+	// only. Without this the port never sees a connect.
 	if p.VHubBase != 0 {
 		{
 			addr := p.VHubBase + 0x800 + phyCtlSts1
@@ -521,12 +519,9 @@ func (c *Controller) resetOnce() ResetAttempt {
 	time.Sleep(50 * time.Millisecond)
 	a.DuringReset = c.op(opPORTSC0)
 
-	// Clear PortReset from a FRESH read, preserving every other control bit and
-	// not touching the write-1-to-clear change bits. This is critical: the
-	// ASPEED EHCI enables the port during the reset (PED reads 1 mid-reset), and
-	// in EHCI writing 0 to Port Enable *disables* the port — so clearing PR from
-	// the stale pre-reset value (PED=0) would immediately undo the enable. Mirror
-	// Linux ehci: temp &= ~(PORT_RWC_BITS | PORT_RESET).
+	// Clear PortReset from a fresh read, as Linux ehci does with PORT_RWC_BITS
+	// and PORT_RESET: the port enables mid-reset, and the stale PED=0 would
+	// disable it again.
 	cur := c.op(opPORTSC0)
 	c.opw(opPORTSC0, cur&^portRWC&^portReset)
 	a.AfterClear = c.op(opPORTSC0)
