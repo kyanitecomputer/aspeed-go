@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+// Copyright (c) The Kyanite Authors
+
+package ast2500net
+
+import (
+	"errors"
+	"testing"
+)
+
+// fstartSCU48 is what fstart programs for the MJ11: TX delay 8 and RX delay 2
+// for both MACs, the RGMII 125 MHz clock from the internal PLL (bit 31).
+const fstartSCU48 = 1<<31 | 2<<18 | 8<<6 | 2<<12 | 8<<0
+
+func TestUnpack(t *testing.T) {
+	tests := []struct {
+		name string
+		scu  uint32
+		mac  int
+		want Delay
+		err  error
+	}{
+		{"MAC1 of fstart", fstartSCU48, 1, Delay{TX: 8, RX: 2}, nil},
+		{"MAC2 of fstart", fstartSCU48, 2, Delay{TX: 8, RX: 2}, nil},
+		{"MAC2 fields are separate from MAC1's", 0x3f<<6 | 0x15<<18, 2, Delay{TX: 0x3f, RX: 0x15}, nil},
+		{"MAC1 sees none of MAC2's", 0x3f<<6 | 0x15<<18, 1, Delay{}, nil},
+		{"inverted clock bit", 1<<5 | 1<<11 | 1<<17 | 1<<23, 2, Delay{TX: 0x20, RX: 0x20}, nil},
+		{"MAC3", 0, 3, Delay{}, ErrBadMAC},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Unpack(tt.scu, tt.mac)
+			if !errors.Is(err, tt.err) || got != tt.want {
+				t.Fatalf("Unpack = %+v, %v; want %+v, %v", got, err, tt.want, tt.err)
+			}
+		})
+	}
+}
+
+func TestPack(t *testing.T) {
+	tests := []struct {
+		name string
+		scu  uint32
+		mac  int
+		d    Delay
+		want uint32
+		err  error
+	}{
+		{"same values", fstartSCU48, 2, Delay{TX: 8, RX: 2}, fstartSCU48, nil},
+		{"RX of MAC2 only", fstartSCU48, 2, Delay{TX: 8, RX: 0x1f}, fstartSCU48&^(0x3f<<18) | 0x1f<<18, nil},
+		{"TX of MAC1 keeps MAC2 and bit 31", fstartSCU48, 1, Delay{TX: 0x30, RX: 2}, fstartSCU48&^0x3f | 0x30, nil},
+		{"clears old bits", 0xffffffff, 2, Delay{}, 0xffffffff &^ (0x3f<<6 | 0x3f<<18), nil},
+		{"too wide", 0, 2, Delay{TX: 64}, 0, ErrBadDelay},
+		{"MAC0", 0, 0, Delay{}, 0, ErrBadMAC},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Pack(tt.scu, tt.mac, tt.d)
+			if !errors.Is(err, tt.err) || got != tt.want {
+				t.Fatalf("Pack = %#x, %v; want %#x, %v", got, err, tt.want, tt.err)
+			}
+		})
+	}
+}
+
+func TestPackUnpackRoundTrip(t *testing.T) {
+	for mac := 1; mac <= 2; mac++ {
+		for tx := uint8(0); tx <= MaxDelay; tx += 7 {
+			for rx := uint8(0); rx <= MaxDelay; rx += 5 {
+				v, err := Pack(fstartSCU48, mac, Delay{tx, rx})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := Unpack(v, mac); got != (Delay{tx, rx}) {
+					t.Fatalf("MAC%d: packed %d/%d, read back %+v", mac, tx, rx, got)
+				}
+			}
+		}
+	}
+}
