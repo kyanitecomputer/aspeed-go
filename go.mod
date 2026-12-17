@@ -1,6 +1,8 @@
 module src.kyanite.computer/aspeed-go
 
-go 1.24
+go 1.26
 
-// Zero external dependencies — the reg package uses only unsafe and the
-// Go standard library. HAL drivers use only the reg package.
+// The only dependency is the interface module embedded-go-hal, which has
+// none of its own; HAL drivers otherwise use only the reg package.
+
+require src.kyanite.computer/embedded-go-hal v0.0.0-20261217200635-1a06b9d8f0f1

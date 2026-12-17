@@ -14,7 +14,7 @@ import (
 	"dagger/aspeed-go/internal/dagger"
 )
 
-const goVersion = "1.24"
+const goVersion = "1.26"
 
 type AspeedGo struct{}
 
