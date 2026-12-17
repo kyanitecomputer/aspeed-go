@@ -31,6 +31,9 @@ const (
 // ErrTimeout is returned when an access does not complete in time.
 var ErrTimeout = errors.New("mdio: timeout")
 
+// ErrClause45 is returned by a bus that only speaks Clause 22.
+var ErrClause45 = errors.New("mdio: clause 45 not supported")
+
 // Bus is an ASPEED MDIO controller.
 type Bus struct {
 	Base uint32
