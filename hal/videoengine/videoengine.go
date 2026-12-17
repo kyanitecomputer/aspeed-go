@@ -9,6 +9,7 @@ import (
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
+// AST2700 video engine base addresses.
 const (
 	AST2700Video0Base = 0x120a0000
 	AST2700Video1Base = 0x120a1000
@@ -76,11 +77,13 @@ const (
 	intAll             = 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5 | 1<<6 | 1<<8 | 1<<9 | 1<<10 | 1<<11
 )
 
+// ErrTimeout is returned when an operation does not complete in time.
 var ErrTimeout = errors.New("videoengine: timeout")
 
 // Input selects the video source.
 type Input uint8
 
+// Video sources.
 const (
 	InputHostVGA Input = iota
 	InputGraphicsCRT
@@ -91,6 +94,7 @@ const (
 // CaptureFormat selects the uncompressed source format.
 type CaptureFormat uint8
 
+// Uncompressed capture formats.
 const (
 	CaptureYUVStudio CaptureFormat = iota
 	CaptureYUVFull
@@ -101,6 +105,7 @@ const (
 // CompressFormat selects the compressed output format.
 type CompressFormat uint8
 
+// Compressed output formats.
 const (
 	CompressASPEED CompressFormat = iota
 	CompressJPEG

@@ -7,6 +7,7 @@ import (
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
+// AST2700 FMC controller base address and flash window size.
 const (
 	AST2700FMCBase   = 0x14000000
 	AST2700FMCWindow = 0x100000000
@@ -26,6 +27,7 @@ const (
 	ioModeMask     = 0xf << 28
 )
 
+// Errors returned by [Controller].
 var (
 	ErrInvalidCS  = errors.New("spi: invalid chip select")
 	ErrBadSegment = errors.New("spi: segment decode failed")

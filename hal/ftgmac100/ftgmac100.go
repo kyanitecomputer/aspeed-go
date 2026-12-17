@@ -10,6 +10,7 @@ import (
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
+// AST2700 FTGMAC100 base addresses.
 const (
 	AST2700MAC0 = 0x14050000
 	AST2700MAC1 = 0x14060000
@@ -69,6 +70,7 @@ const (
 	DMABytes = txCount*descStride + rxCount*descStride + txCount*bufSize + rxCount*bufSize
 )
 
+// Errors returned by [Device].
 var (
 	ErrDMATooSmall = errors.New("ftgmac100: DMA buffer too small")
 	ErrBadFrame    = errors.New("ftgmac100: bad ethernet frame size")
@@ -130,11 +132,9 @@ func (d *Device) Init(dmaAddr uint64, dma []byte) error {
 
 	reg.Write(d.Base+offIER, 0)
 	reg.Write(d.Base+offISR, intAll)
-	// NOTE: register 0x58 (TM, "Control Mode Register") is left at its reset
-	// value to match the vendor u-boot/Linux ftgmac100 driver, which never
-	// writes it (a running vendor system reads it back as 0). The datasheet
-	// marks these bits as internal-test-only; do not write them without a
-	// vendor-confirmed reason.
+	// Leave TM (0x58, "Control Mode Register") at its reset value: the datasheet
+	// marks it internal-test-only and the vendor u-boot and Linux drivers never
+	// write it.
 
 	for i := range txCount {
 		if i == txCount-1 {

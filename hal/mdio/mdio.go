@@ -7,6 +7,7 @@ import (
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
+// AST2700 MDIO controller base addresses.
 const (
 	AST2700MDIO0 = 0x14040000
 	AST2700MDIO1 = 0x14040008
@@ -27,6 +28,7 @@ const (
 	dataIdle = 1 << 16
 )
 
+// ErrTimeout is returned when an access does not complete in time.
 var ErrTimeout = errors.New("mdio: timeout")
 
 // Bus is an ASPEED MDIO controller.
