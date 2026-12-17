@@ -330,3 +330,29 @@ func TestLinkFromPHYSR(t *testing.T) {
 		})
 	}
 }
+
+func TestSelect(t *testing.T) {
+	other := uint32(0x00221622)
+	tests := []struct {
+		name  string
+		found []Entry
+		want  Entry
+		ok    bool
+	}{
+		{"nothing", nil, Entry{}, false},
+		{"only the broadcast address", []Entry{{0, PHYID}}, Entry{0, PHYID}, true},
+		{"strapped address", []Entry{{3, PHYID}}, Entry{3, PHYID}, true},
+		{"strapped address and its broadcast alias", []Entry{{0, PHYID}, {3, PHYID}}, Entry{3, PHYID}, true},
+		{"lowest strapped address of several", []Entry{{0, PHYID}, {5, PHYID}, {7, PHYID}}, Entry{5, PHYID}, true},
+		{"other PHYs are not ours", []Entry{{1, other}, {2, other}}, Entry{}, false},
+		{"alias of ours next to another PHY", []Entry{{0, PHYID}, {1, other}}, Entry{0, PHYID}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := Select(tt.found)
+			if got != tt.want || ok != tt.ok {
+				t.Fatalf("Select = %+v, %v; want %+v, %v", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}

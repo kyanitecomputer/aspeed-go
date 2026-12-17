@@ -4,8 +4,11 @@
 // Package rtl8211e drives the Realtek RTL8211E(G) gigabit Ethernet PHY over
 // Clause 22 MDIO: identification, reset, auto-negotiation and link status.
 //
-// It leaves the RGMII delays at the PHY's strap setting, which is what the
-// vendor boot firmware of the boards using it relies on.
+// It leaves the RGMII delays at the PHY's strap setting (the RXDLY and TXDLY
+// pins, 2 ns each, datasheet 1.6 Table 13), which is what the vendor boot
+// firmware of the boards using it relies on. The datasheet documents no
+// register that reads the strap back, so the driver neither reads nor writes
+// the delays.
 package rtl8211e
 
 import (
@@ -119,6 +122,29 @@ func Scan(bus MDIOBus) ([]Entry, error) {
 		}
 	}
 	return found, nil
+}
+
+// Select picks the RTL8211E to drive from the result of [Scan]. The PHY
+// answers at the address its PHYAD strap sets (1 to 7) and, as every PHY on a
+// bus may, at the broadcast address 0 (RTL8211E datasheet 1.6, Table 13: "PHY
+// address 0 is a broadcast from the MAC; each PHY device should respond").
+// A scan therefore sees one device twice, and the strapped address is the
+// one to use: address 0 would also answer for a second PHY on the bus, and a
+// write to it reaches them all. Address 0 is only chosen when nothing else
+// answers.
+func Select(found []Entry) (Entry, bool) {
+	var broadcast Entry
+	var haveBroadcast bool
+	for _, e := range found {
+		switch {
+		case e.ID != PHYID:
+		case e.Addr != 0:
+			return e, true
+		default:
+			broadcast, haveBroadcast = e, true
+		}
+	}
+	return broadcast, haveBroadcast
 }
 
 // ID reads the PHY identifier.
