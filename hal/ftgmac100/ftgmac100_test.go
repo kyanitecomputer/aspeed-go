@@ -95,7 +95,7 @@ func TestMACCR(t *testing.T) {
 		{"2500", Link{2500, true}, 0, 0, ErrBadLink},
 	}
 	const linkBits = maccrGigabit | maccrFast | maccrFullDuplex
-	const enable = maccrTXMAC | maccrRXMAC | maccrTXDMA | maccrRXDMA | maccrCRCAppend | maccrRMVLAN | maccrRXRunt | maccrRXBroadcast
+	const enable = maccrTXMAC | maccrRXMAC | maccrTXDMA | maccrRXDMA | maccrCRCAppend | maccrRMVLAN | maccrRXBroadcast
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := &Device{Link: tt.link}
@@ -144,10 +144,14 @@ func TestEthPoll(t *testing.T) {
 	}{
 		{"nothing ready", 0, 0, 2048, 0, Stats{}},
 		{"one frame, FCS stripped", single, len(withFCS), 2048, 60, Stats{RxFrames: 1, RxBytes: 60}},
-		{"CRC error", single | 1<<19, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
-		{"receive error", single | 1<<18, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
-		{"frame too long", single | 1<<20, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
-		{"runt", single | 1<<21, len(withFCS), 2048, 0, Stats{RxErrors: 1}},
+		{"CRC error", single | rxDescCRCErr, len(withFCS), 2048, 0, Stats{RxErrors: 1, RxCRC: 1}},
+		{"receive error", single | rxDescRXErr, len(withFCS), 2048, 0, Stats{RxErrors: 1, RxRXErr: 1}},
+		{"frame too long", single | rxDescFTL, len(withFCS), 2048, 0, Stats{RxErrors: 1, RxTooLong: 1}},
+		{"runt", single | rxDescRunt, len(withFCS), 2048, 0, Stats{RxErrors: 1, RxRunt: 1}},
+		{"odd nibbles", single | rxDescOddNB, len(withFCS), 2048, 0, Stats{RxErrors: 1, RxOddNibble: 1}},
+		{"several reasons count once as an error", single | rxDescCRCErr | rxDescRXErr | rxDescOddNB, len(withFCS), 2048, 0,
+			Stats{RxErrors: 1, RxCRC: 1, RxRXErr: 1, RxOddNibble: 1}},
+		{"FIFO full alone is not dropped", single | rxDescFIFOFull, len(withFCS), 2048, 60, Stats{RxFrames: 1, RxBytes: 60, RxFIFOFull: 1}},
 		{"spans descriptors", rxDescReady | rxDescFRS, len(withFCS), 2048, 0, Stats{RxSplit: 1}},
 		{"continuation", rxDescReady | rxDescLRS, len(withFCS), 2048, 0, Stats{RxSplit: 1}},
 		{"short caller buffer", single, len(withFCS), 20, 20, Stats{RxFrames: 1, RxBytes: 20, RxTrimmed: 1}},
@@ -197,5 +201,14 @@ func TestEthPollWrapsAndKeepsEndOfRing(t *testing.T) {
 	}
 	if got := d.desc0(d.rxDesc(rxCount - 1)); got != rxDescEDORR {
 		t.Errorf("last descriptor = %#x, want only the end-of-ring bit", got)
+	}
+}
+
+func TestStatsSub(t *testing.T) {
+	earlier := Stats{TxFrames: 1, RxFrames: 10, RxErrors: 2, RxCRC: 1, RxRunt: 1, RxFIFOFull: 3}
+	now := Stats{TxFrames: 4, RxFrames: 25, RxErrors: 9, RxCRC: 6, RxRunt: 1, RxRXErr: 3, RxFIFOFull: 3}
+	want := Stats{TxFrames: 3, RxFrames: 15, RxErrors: 7, RxCRC: 5, RxRXErr: 3}
+	if got := now.Sub(earlier); got != want {
+		t.Fatalf("Sub = %+v, want %+v", got, want)
 	}
 }

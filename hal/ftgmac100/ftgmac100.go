@@ -47,7 +47,6 @@ const (
 	maccrFullDuplex  = 1 << 8
 	maccrGigabit     = 1 << 9
 	maccrCRCAppend   = 1 << 10
-	maccrRXRunt      = 1 << 12
 	maccrRXBroadcast = 1 << 17
 	maccrFast        = 1 << 19
 	maccrRMII        = 1 << 20
@@ -81,7 +80,15 @@ const (
 	rxDescFRS   = 1 << 29
 	rxDescLRS   = 1 << 28
 	rxDescReady = 1 << 31
-	rxDescErr   = 1<<18 | 1<<19 | 1<<20 | 1<<21 | 1<<22
+
+	// Error bits of RXDES0 (AST2500 datasheet 16.4.2).
+	rxDescRXErr    = 1 << 18
+	rxDescCRCErr   = 1 << 19
+	rxDescFTL      = 1 << 20
+	rxDescRunt     = 1 << 21
+	rxDescOddNB    = 1 << 22
+	rxDescFIFOFull = 1 << 23
+	rxDescErr      = rxDescRXErr | rxDescCRCErr | rxDescFTL | rxDescRunt | rxDescOddNB
 
 	desc2AddrHighShift = 16
 
@@ -129,6 +136,53 @@ type Stats struct {
 	RxErrors  uint64 // frames the MAC flagged as bad, dropped
 	RxSplit   uint64 // frames that spanned several descriptors, dropped
 	RxTrimmed uint64 // frames longer than the caller's buffer
+
+	// The reasons the MAC gave for bad frames, which may overlap: a frame
+	// counts once in RxErrors and once for each of its flags. RxFIFOFull
+	// counts frames that arrived while the receive FIFO was full, which the
+	// driver does not drop.
+	RxRXErr     uint64 // receive error signalled by the PHY (RX_ERR)
+	RxCRC       uint64 // CRC error
+	RxTooLong   uint64 // longer than 1518 bytes (FTL)
+	RxRunt      uint64 // shorter than 64 bytes
+	RxOddNibble uint64 // odd number of nibbles (RX_ODD_NB)
+	RxFIFOFull  uint64
+}
+
+// Sub returns the counts that s has on top of earlier, for a window of
+// time between two readings.
+func (s Stats) Sub(earlier Stats) Stats {
+	return Stats{
+		TxFrames:    s.TxFrames - earlier.TxFrames,
+		TxBytes:     s.TxBytes - earlier.TxBytes,
+		TxBusy:      s.TxBusy - earlier.TxBusy,
+		RxFrames:    s.RxFrames - earlier.RxFrames,
+		RxBytes:     s.RxBytes - earlier.RxBytes,
+		RxErrors:    s.RxErrors - earlier.RxErrors,
+		RxSplit:     s.RxSplit - earlier.RxSplit,
+		RxTrimmed:   s.RxTrimmed - earlier.RxTrimmed,
+		RxRXErr:     s.RxRXErr - earlier.RxRXErr,
+		RxCRC:       s.RxCRC - earlier.RxCRC,
+		RxTooLong:   s.RxTooLong - earlier.RxTooLong,
+		RxRunt:      s.RxRunt - earlier.RxRunt,
+		RxOddNibble: s.RxOddNibble - earlier.RxOddNibble,
+		RxFIFOFull:  s.RxFIFOFull - earlier.RxFIFOFull,
+	}
+}
+
+// countRxFlags adds the error flags of a descriptor to the counters.
+func (s *Stats) countRxFlags(d0 uint32) {
+	for _, c := range [...]struct {
+		bit uint32
+		n   *uint64
+	}{
+		{rxDescRXErr, &s.RxRXErr}, {rxDescCRCErr, &s.RxCRC}, {rxDescFTL, &s.RxTooLong},
+		{rxDescRunt, &s.RxRunt}, {rxDescOddNB, &s.RxOddNibble}, {rxDescFIFOFull, &s.RxFIFOFull},
+	} {
+		if d0&c.bit != 0 {
+			*c.n++
+		}
+	}
 }
 
 // DMAOps provides optional cache maintenance for DMA buffers.
@@ -260,6 +314,7 @@ func (d *Device) EthPoll(buf []byte) (ethFrameOff, ethernetBytes int, err error)
 		d.dmaClean(d.rxDescOff(d.rxIdx), d.stride)
 		d.rxIdx = (d.rxIdx + 1) % rxCount
 	}()
+	d.stats.countRxFlags(d0)
 	if d0&rxDescErr != 0 {
 		d.stats.RxErrors++
 		return 0, 0, nil
@@ -384,7 +439,7 @@ func (d *Device) maccr() (uint32, error) {
 	if link.SpeedMbps == 0 {
 		link = Link{SpeedMbps: 1000, FullDuplex: true}
 	}
-	maccr := uint32(maccrTXMAC | maccrRXMAC | maccrTXDMA | maccrRXDMA | maccrCRCAppend | maccrRMVLAN | maccrRXRunt | maccrRXBroadcast)
+	maccr := uint32(maccrTXMAC | maccrRXMAC | maccrTXDMA | maccrRXDMA | maccrCRCAppend | maccrRMVLAN | maccrRXBroadcast)
 	if link.FullDuplex {
 		maccr |= maccrFullDuplex
 	}
