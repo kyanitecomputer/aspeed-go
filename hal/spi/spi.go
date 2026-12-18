@@ -106,7 +106,7 @@ func (c *Controller) Device(cs int) (*Device, error) {
 // The receive loop is a plain read with no dummy writes: on the AST2700 FMC a
 // write-then-read receive discipline clocks an extra byte and returns shifted
 // data.
-func (d *Device) Command(tx, rx []byte) {
+func (d *Device) Command(tx, rx []byte) error {
 	ctlAddr := d.controller.Base + uint32(offCE0Ctl+d.CS*4)
 	saved := reg.Read(ctlAddr)
 	cu := (saved &^ (ioModeMask | cmdModeMask)) | cmdModeUser
@@ -125,14 +125,21 @@ func (d *Device) Command(tx, rx []byte) {
 
 	reg.Write(ctlAddr, cu|ctrlStopActive) // de-assert CE
 	reg.Write(ctlAddr, saved)             // restore auto-read
+	return nil
 }
 
 // ReadWindow reads len(dst) bytes from the memory-mapped auto-read window at the
 // given device-relative byte offset. It relies on the CE resting in auto-read
 // mode (the state Init leaves and Command restores).
-func (d *Device) ReadWindow(dst []byte, off int64) {
+func (d *Device) ReadWindow(dst []byte, off int64) error {
 	base := uintptr(d.WindowBase) + uintptr(off)
 	for i := range dst {
 		dst[i] = reg.Read8(base + uintptr(i))
 	}
+	return nil
+}
+
+// WindowSizeBytes returns the size of the CE's decode window.
+func (d *Device) WindowSizeBytes() int64 {
+	return d.WindowSize
 }

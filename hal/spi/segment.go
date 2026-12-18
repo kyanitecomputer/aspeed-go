@@ -22,7 +22,21 @@ const (
 	// Segments decode all of A[31:16] (64 KiB units) and the end bound is
 	// exclusive.
 	AST2700
+
+	// AST2500 covers the AST2500 firmware SPI controller (FMC). Its segment
+	// registers hold the start in bits [23:16] and the end in bits [31:24],
+	// each as address bits A[30:23] (8 MiB units) of the absolute AHB
+	// address, and the end bound is exclusive. The flash window is at
+	// 0x20000000.
+	AST2500
 )
+
+// ast2500Window is the AHB address of the AST2500 flash window, which
+// SegmentDecode and SegmentEncode take offsets from.
+const ast2500Window = 0x2000_0000
+
+// ast2500Unit is the decode granularity of the AST2500 segments, 8 MiB.
+const ast2500Unit = 1 << 23
 
 // segParams captures the per-SoC segment encoding rules.
 type segParams struct {
@@ -54,6 +68,9 @@ func segFields(regVal uint32) (start, end uint32) {
 // A disabled segment (start field == end field, e.g. a zero register) decodes
 // to size 0. ok is false for an unsupported SoC.
 func SegmentDecode(soc SoC, regVal uint32) (startOff int64, size int64, ok bool) {
+	if soc == AST2500 {
+		return ast2500Decode(regVal)
+	}
 	p, ok := soc.seg()
 	if !ok {
 		return 0, 0, false
@@ -89,6 +106,9 @@ func SegmentDecode(soc SoC, regVal uint32) (startOff int64, size int64, ok bool)
 // aligned to the SoC's unit size; a zero size produces a disabled segment.
 // ok is false for an unsupported SoC or misaligned/negative inputs.
 func SegmentEncode(soc SoC, startOff, size int64) (regVal uint32, ok bool) {
+	if soc == AST2500 {
+		return ast2500Encode(startOff, size)
+	}
 	p, ok := soc.seg()
 	if !ok {
 		return 0, false
@@ -113,4 +133,33 @@ func SegmentEncode(soc SoC, startOff, size int64) (regVal uint32, ok bool) {
 		ef = uint32(endExcl>>16) & (p.decodeHi >> 16)
 	}
 	return sf | (ef << 16), true
+}
+
+// ast2500Decode decodes an AST2500 segment register (FMC30, FMC34, FMC38) to
+// an offset from the flash window and a size. A start below the window, as
+// the boot alias at address 0, keeps its absolute value.
+func ast2500Decode(regVal uint32) (startOff, size int64, ok bool) {
+	start := int64(regVal>>16&0xff) << 23
+	end := int64(regVal>>24&0xff) << 23
+	if start >= ast2500Window {
+		start -= ast2500Window
+		end -= ast2500Window
+	}
+	if end <= start {
+		return start, 0, true
+	}
+	return start, end - start, true
+}
+
+// ast2500Encode is the inverse of ast2500Decode for offsets from the window.
+func ast2500Encode(startOff, size int64) (regVal uint32, ok bool) {
+	if startOff < 0 || size < 0 || startOff%ast2500Unit != 0 || size%ast2500Unit != 0 {
+		return 0, false
+	}
+	start := startOff + ast2500Window
+	end := start + size
+	if end > 2*ast2500Window {
+		return 0, false
+	}
+	return uint32(start>>23)<<16 | uint32(end>>23)<<24, true
 }
