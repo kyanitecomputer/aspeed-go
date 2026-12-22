@@ -268,6 +268,18 @@ func TestTransmitHandsOverAFinishedBuffer(t *testing.T) {
 	}
 }
 
+func TestSetLinkBeforeInitLeavesTheMACOff(t *testing.T) {
+	for _, v := range []Variant{VariantAST2500, VariantAST2700} {
+		d := &Device{Variant: v} // a register access would fault
+		if err := d.SetLink(Link{100, true}); err != nil || d.Link != (Link{100, true}) {
+			t.Errorf("variant %d: SetLink = %v, link %+v", v, err, d.Link)
+		}
+		if err := d.SetLink(Link{2500, true}); !errors.Is(err, ErrBadLink) {
+			t.Errorf("variant %d: SetLink of an unsupported mode = %v, want ErrBadLink", v, err)
+		}
+	}
+}
+
 func TestStatsSub(t *testing.T) {
 	earlier := Stats{TxFrames: 1, RxFrames: 10, RxErrors: 2, RxCRC: 1, RxRunt: 1, RxFIFOFull: 3}
 	now := Stats{TxFrames: 4, RxFrames: 25, RxErrors: 9, RxCRC: 6, RxRunt: 1, RxRXErr: 3, RxFIFOFull: 3}

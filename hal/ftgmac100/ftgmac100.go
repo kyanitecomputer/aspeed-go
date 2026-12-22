@@ -252,14 +252,17 @@ func (d *Device) Init(dmaAddr uint64, dma []byte) error {
 
 // SetLink updates the MAC speed and duplex mode. On the AST2500 the speed
 // bits only take effect with a software reset, which also restarts the rings:
-// frames in flight are lost.
+// frames in flight are lost. Before [Device.Init] it only stores the link.
 func (d *Device) SetLink(link Link) error {
 	d.Link = link
 	maccr, err := d.maccr()
 	if err != nil {
 		return err
 	}
-	if d.Variant == VariantAST2500 && d.dma != nil {
+	if d.dma == nil {
+		return nil // enabling the MAC would start DMA without rings
+	}
+	if d.Variant == VariantAST2500 {
 		return d.start()
 	}
 	reg.Write(d.Base+offMACCR, maccr)
