@@ -188,9 +188,10 @@ func (s *Stats) countRxFlags(d0 uint32) {
 
 // DMAOps provides optional cache maintenance for DMA buffers.
 // On hardware with CPU caches, callers must set these to ensure
-// DMA coherency. On QEMU or uncached memory they may be left nil.
+// DMA coherency. On QEMU or strongly ordered memory they may be left nil.
 type DMAOps struct {
-	// Clean writes dirty cache lines back to memory (DC CVAC).
+	// Clean writes dirty cache lines back to memory (DC CVAC) and waits until
+	// they are there (DSB): the driver relies on it to order its writes.
 	// Called before the MAC reads a TX descriptor or buffer.
 	Clean func(start, size uintptr)
 	// Invalidate cleans and invalidates cache lines (DC CIVAC).
@@ -284,6 +285,9 @@ func (d *Device) SendOffsetEthFrame(frame []byte) error {
 	txbuf := d.txBuf(d.txIdx)
 	clear(txbuf[:n])
 	copy(txbuf, frame)
+	// The MAC may take the descriptor as soon as it owns it, without waiting
+	// for the doorbell, so the buffer has to be in memory first.
+	d.dmaClean(d.txBufOff(d.txIdx), bufSize)
 
 	addr := d.txBufAddr(d.txIdx)
 	edotr := d.desc0(desc) & txDescEDOTR
@@ -291,7 +295,6 @@ func (d *Device) SendOffsetEthFrame(frame []byte) error {
 	d.putDesc3(desc, uint32(addr))
 	d.putDesc0(desc, edotr|txDescFTS|txDescLTS|txDescOwn|uint32(n))
 	d.dmaClean(d.txDescOff(d.txIdx), d.stride)
-	d.dmaClean(d.txBufOff(d.txIdx), bufSize)
 	reg.Write(d.Base+offNPTXPD, 1)
 	d.txIdx = (d.txIdx + 1) % txCount
 	d.stats.TxFrames++
