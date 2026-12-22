@@ -6,6 +6,8 @@ package ftgmac100
 import (
 	"bytes"
 	"errors"
+	"math"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"unsafe"
@@ -230,6 +232,36 @@ func TestDescriptorWordIsNotTorn(t *testing.T) {
 		if v := d.desc0(desc); v != 0 && v != ready {
 			t.Fatalf("descriptor word = %#x, want 0 or %#x", v, uint32(ready))
 		}
+	}
+}
+
+// testRegs stands in for the registers. A global variable has an address that
+// fits [Device.Base] in a binary that is not position independent.
+var testRegs [0x100]uint32
+
+func TestTransmitHandsOverAFinishedBuffer(t *testing.T) {
+	base := uintptr(unsafe.Pointer(&testRegs))
+	if uint64(base) > math.MaxUint32 {
+		t.Skip("the registers are out of reach of a 32-bit address")
+	}
+	d := newTestDevice(VariantAST2700)
+	d.Base = uint32(base)
+	var got []string
+	d.DMA.Clean = func(start, _ uintptr) {
+		what := "descriptor"
+		if start == uintptr(unsafe.Pointer(&d.dma[d.txBufOff(0)])) {
+			what = "buffer"
+		}
+		if d.desc0(d.txDesc(0))&txDescOwn != 0 {
+			what += ", MAC owns it"
+		}
+		got = append(got, what)
+	}
+	if err := d.SendOffsetEthFrame(make([]byte, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"buffer", "descriptor, MAC owns it"}; !slices.Equal(got, want) {
+		t.Errorf("cleaned %q, want %q", got, want)
 	}
 }
 
