@@ -6,7 +6,9 @@ package ftgmac100
 import (
 	"bytes"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"unsafe"
 )
 
 // newTestDevice returns a device with its rings laid out but no register
@@ -201,6 +203,33 @@ func TestEthPollWrapsAndKeepsEndOfRing(t *testing.T) {
 	}
 	if got := d.desc0(d.rxDesc(rxCount - 1)); got != rxDescEDORR {
 		t.Errorf("last descriptor = %#x, want only the end-of-ring bit", got)
+	}
+}
+
+// TestDescriptorWordIsNotTorn stands in for the MAC writing a descriptor while
+// the driver polls it, which only the race detector sees on the host.
+func TestDescriptorWordIsNotTorn(t *testing.T) {
+	const ready = rxDescReady | rxDescFRS | rxDescLRS | 64
+	d := newTestDevice(VariantAST2500)
+	desc := d.rxDesc(0)
+	word := (*uint32)(unsafe.Pointer(&desc[0]))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 1000 {
+			atomic.StoreUint32(word, ready)
+			atomic.StoreUint32(word, 0)
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		if v := d.desc0(desc); v != 0 && v != ready {
+			t.Fatalf("descriptor word = %#x, want 0 or %#x", v, uint32(ready))
+		}
 	}
 }
 
