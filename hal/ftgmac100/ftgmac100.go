@@ -68,6 +68,7 @@ const (
 	maxFrame          = 1514
 	fcsLen            = 4
 	dmaAlign          = 16
+	cacheLine         = 64 // of the AST2700's Cortex-A35
 
 	txCount = 4
 	rxCount = 16
@@ -101,7 +102,7 @@ const (
 // Errors returned by [Device].
 var (
 	ErrDMATooSmall = errors.New("ftgmac100: DMA buffer too small")
-	ErrDMAAlign    = errors.New("ftgmac100: DMA address not 16-byte aligned")
+	ErrDMAAlign    = errors.New("ftgmac100: DMA address not aligned")
 	ErrBadFrame    = errors.New("ftgmac100: bad ethernet frame size")
 	ErrTXBusy      = errors.New("ftgmac100: transmit descriptor busy")
 	ErrReset       = errors.New("ftgmac100: reset timeout")
@@ -229,13 +230,18 @@ func (d *Device) DMASize() int {
 }
 
 // Init initializes the MAC and descriptor rings. dmaAddr, the bus address of
-// dma, must be 16-byte aligned.
+// dma, must be 16-byte aligned, and 64-byte aligned with cache maintenance:
+// that works on whole lines, which nothing else may share.
 func (d *Device) Init(dmaAddr uint64, dma []byte) error {
 	d.stride = d.descStride()
 	if len(dma) < d.DMASize() {
 		return ErrDMATooSmall
 	}
-	if dmaAddr%dmaAlign != 0 {
+	align := uint64(dmaAlign)
+	if d.DMA.Clean != nil || d.DMA.Invalidate != nil {
+		align = cacheLine
+	}
+	if dmaAddr%align != 0 {
 		return ErrDMAAlign
 	}
 	d.dmaAddr = dmaAddr
