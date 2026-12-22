@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -480,8 +481,20 @@ func (d *Device) rxDescAddr(i int) uint64 { return d.dmaAddr + uint64(d.rxDescOf
 func (d *Device) txBufAddr(i int) uint64  { return d.dmaAddr + uint64(d.txBufOff(i)) }
 func (d *Device) rxBufAddr(i int) uint64  { return d.dmaAddr + uint64(d.rxBufOff(i)) }
 
-func (d *Device) desc0(desc []byte) uint32       { return binary.LittleEndian.Uint32(desc[0:4]) }
-func (d *Device) putDesc0(desc []byte, v uint32) { binary.LittleEndian.PutUint32(desc[0:4], v) }
+// desc0 reads the first descriptor word with one aligned load. The MAC writes
+// the word in one bus cycle, and the four byte loads of a byte-slice decoder
+// can straddle that write: a ready bit with the old, zero length drops the
+// frame. The CPU and the MAC are little-endian on every supported target.
+func (d *Device) desc0(desc []byte) uint32 {
+	return atomic.LoadUint32((*uint32)(unsafe.Pointer(&desc[0])))
+}
+
+// putDesc0 writes the first descriptor word with one aligned store, for the
+// same reason: it hands the descriptor to the MAC.
+func (d *Device) putDesc0(desc []byte, v uint32) {
+	atomic.StoreUint32((*uint32)(unsafe.Pointer(&desc[0])), v)
+}
+
 func (d *Device) putDesc2(desc []byte, v uint32) { binary.LittleEndian.PutUint32(desc[8:12], v) }
 func (d *Device) putDesc3(desc []byte, v uint32) { binary.LittleEndian.PutUint32(desc[12:16], v) }
 
