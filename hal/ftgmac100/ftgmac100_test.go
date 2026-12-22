@@ -61,20 +61,23 @@ func TestLayout(t *testing.T) {
 }
 
 func TestInitRejectsBadMemory(t *testing.T) {
+	nop := func(uintptr, uintptr) {}
 	tests := []struct {
 		name    string
 		variant Variant
+		ops     DMAOps
 		addr    uint64
 		size    int
 		want    error
 	}{
-		{"AST2500 too small", VariantAST2500, 0x80100000, 1000, ErrDMATooSmall},
-		{"AST2700 too small", VariantAST2700, 0x80100000, (&Device{}).DMASize() - 1, ErrDMATooSmall},
-		{"misaligned", VariantAST2500, 0x80100008, DMABytes, ErrDMAAlign},
+		{"AST2500 too small", VariantAST2500, DMAOps{}, 0x80100000, 1000, ErrDMATooSmall},
+		{"AST2700 too small", VariantAST2700, DMAOps{}, 0x80100000, (&Device{}).DMASize() - 1, ErrDMATooSmall},
+		{"misaligned", VariantAST2500, DMAOps{}, 0x80100008, DMABytes, ErrDMAAlign},
+		{"shares a cache line", VariantAST2700, DMAOps{Clean: nop, Invalidate: nop}, 0x80100020, DMABytes, ErrDMAAlign},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := &Device{Variant: tt.variant}
+			d := &Device{Variant: tt.variant, DMA: tt.ops}
 			if err := d.Init(tt.addr, make([]byte, tt.size)); !errors.Is(err, tt.want) {
 				t.Fatalf("Init = %v, want %v", err, tt.want)
 			}
