@@ -11,6 +11,7 @@ package spinor
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"time"
 
@@ -481,7 +482,10 @@ func (n *NOR) status() (byte, error) {
 	return st[0], err
 }
 
-// waitReady polls the status register until WIP clears or timeout elapses.
+// waitReady polls the status register until WIP clears or timeout elapses. It
+// yields the processor also if it never sleeps, as the chip was done within the
+// first polls: nothing preempts a goroutine on bare metal, so one that writes in
+// a loop would run alone.
 func (n *NOR) waitReady(timeout time.Duration) error {
 	now, sleep := n.Now, n.Sleep
 	if now == nil {
@@ -490,6 +494,7 @@ func (n *NOR) waitReady(timeout time.Duration) error {
 	if sleep == nil {
 		sleep = time.Sleep
 	}
+	runtime.Gosched()
 	deadline := now().Add(timeout)
 	wait := minPoll
 	for polls := 0; ; polls++ {
