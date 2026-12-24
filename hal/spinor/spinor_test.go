@@ -6,6 +6,8 @@ package spinor_test
 import (
 	"bytes"
 	"errors"
+	"runtime"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -258,6 +260,31 @@ func TestBusyChipIsWaitedFor(t *testing.T) {
 			t.Errorf("the driver spoke to a busy chip: %v", v)
 		}
 	})
+}
+
+// TestWriterYields: a writer lets others run also if the chip is done before it
+// is asked, as an emulated one is.
+func TestWriterYields(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	cfg := spinortest.MicronMT25QL512()
+	cfg.ProgramTime, cfg.EraseTime64K = 0, 0
+	n, err := spinor.New(storeConfig(spinortest.Erased(cfg, chipSize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, op := range map[string]func() error{
+		"program": func() error { _, err := n.WriteAt([]byte{0}, storeBase); return err },
+		"erase":   func() error { return n.EraseBlock(storeBase) },
+	} {
+		var ran atomic.Bool
+		go ran.Store(true)
+		if err := op(); err != nil {
+			t.Fatal(err)
+		}
+		if !ran.Load() {
+			t.Errorf("%s: no other goroutine ran", name)
+		}
+	}
 }
 
 func TestStuckChipTimesOut(t *testing.T) {
