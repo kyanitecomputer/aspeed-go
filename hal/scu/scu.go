@@ -109,6 +109,18 @@ func (u Unit) Unlocked(fn func(Writer)) {
 	fn(w)
 }
 
+// Lock turns the write protection on and reports whether it was off. A loader
+// may leave it off, and [Unit.Unlocked] then would for good.
+func (u Unit) Lock() (wasOpen bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if u.Read(protect) == 0 {
+		return false
+	}
+	Writer{u}.Write(protect, lockKey)
+	return true
+}
+
 // Update clears and then sets bits of the register at off.
 func (u Unit) Update(off, clearBits, setBits uint32) {
 	u.Unlocked(func(w Writer) { w.Write(off, w.Read(off)&^clearBits|setBits) })
