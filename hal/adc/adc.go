@@ -50,6 +50,9 @@ const (
 	halfScale  = 1 << (Bits - 1)
 	clockMax   = 1 << 10
 	scanClocks = 12 // for each channel
+
+	// maxOffset is far more than the converter is off by.
+	maxOffset = 32
 )
 
 const (
@@ -65,6 +68,8 @@ var (
 	ErrChannel = errors.New("adc: no such channel")
 	// ErrConfig reports an unusable [Config].
 	ErrConfig = errors.New("adc: invalid config")
+	// ErrCalibration reports an offset that no working engine has.
+	ErrCalibration = errors.New("adc: implausible calibration")
 	// ErrTimeout reports an engine that did not start or calibrate in time.
 	ErrTimeout = errors.New("adc: timeout")
 )
@@ -148,6 +153,9 @@ func New(cfg Config) (*Engine, error) {
 		return nil, fmt.Errorf("%w: calibration", ErrTimeout)
 	}
 	e.offset = halfScale - int(e.read(regCompensate)>>16&fullScale)
+	if e.offset < -maxOffset || e.offset > maxOffset {
+		return nil, fmt.Errorf("%w: offset of %d steps", ErrCalibration, e.offset)
+	}
 
 	e.write(regControl, uint32(cfg.Channels)<<ctrlChannels|ctrlNormal)
 	clock := time.Duration(pclk / (2 * div))
