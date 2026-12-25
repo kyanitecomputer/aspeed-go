@@ -28,6 +28,8 @@ type fake struct {
 	counts [pwmtach.NumTachs]uint32
 	at     time.Time // of the trigger
 	writes []write
+	dead   bool // writes to the controller are lost
+	held   bool // the reset stays
 }
 
 func newFake() *fake {
@@ -56,6 +58,9 @@ func (f *fake) Write(addr, val uint32) {
 	if addr == ptcr+0x28 && val&^f.regs[addr] != 0 {
 		f.at = time.Now()
 	}
+	if f.dead && addr >= ptcr || f.held && addr == 0x1e6e2004 {
+		return
+	}
 	f.regs[addr] = val
 }
 
@@ -75,7 +80,7 @@ func TestStart(t *testing.T) {
 		{0x1e6e2000, 0x1688a8a8}, {0x1e6e2004, 0xf7cfe4d8}, {0x1e6e2000, 1},
 		{ptcr + 0x40, 0}, {ptcr + 0x04, 0xff11},
 		{ptcr + 0x10, 0x10000001}, {ptcr + 0x14, 0x10000000},
-		{ptcr + 0x20, 0}, {ptcr + 0x60, 0}, {ptcr + 0x28, 0},
+		{ptcr + 0x20, 0}, {ptcr + 0x60, 0}, {ptcr + 0x28, 0}, {ptcr + 0x30, 0},
 		{ptcr, 0x000d0001},
 	}
 	if !slices.Equal(f.writes, want) {
@@ -105,7 +110,7 @@ func TestRPM(t *testing.T) {
 		{"fast", 6000, 30000, 20 * time.Millisecond},
 		{"slowest", 0xffffe, 171, 20 * time.Millisecond},
 		{"counter ran over", 0xfffff, 0, 20 * time.Millisecond},
-		{"stands still", 0, 0, time.Second},
+		{"stands still", 0, 0, 2 * time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,6 +129,40 @@ func TestRPM(t *testing.T) {
 					if took := time.Since(start); took != tt.took {
 						t.Errorf("took %v, want %v", took, tt.took)
 					}
+				}
+			})
+		})
+	}
+}
+
+// TestDeadController tells a controller that does not run from a fan that
+// stands still.
+func TestDeadController(t *testing.T) {
+	for name, set := range map[string]func(*fake){
+		"loses writes":  func(f *fake) { f.dead = true },
+		"held in reset": func(f *fake) { f.held = true },
+	} {
+		f := newFake()
+		set(f)
+		if _, err := pwmtach.New(f.config(1)); !errors.Is(err, pwmtach.ErrDead) {
+			t.Errorf("%s: New = %v, want ErrDead", name, err)
+		}
+	}
+	for name, set := range map[string]func(*fake){
+		"reset":     func(f *fake) { f.regs[0x1e6e2004] |= 1 << 9 },
+		"no clock":  func(f *fake) { f.regs[ptcr] &^= 1 },
+		"input off": func(f *fake) { f.regs[ptcr] &^= 1 << 16 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake()
+				c, err := pwmtach.New(f.config(1))
+				if err != nil {
+					t.Fatal(err)
+				}
+				set(f)
+				if rpm, err := c.RPM(0); !errors.Is(err, pwmtach.ErrDead) {
+					t.Errorf("RPM = %d, %v, want ErrDead", rpm, err)
 				}
 			})
 		})
