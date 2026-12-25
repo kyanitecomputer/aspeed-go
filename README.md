@@ -39,6 +39,7 @@ aspeed-go/
     ├── uart/   16550 UART driver (placeholder — Phase B)
     ├── gpio/   GPIO driver (placeholder — Phase B)
     ├── i2c/    AST2500 I2C master (+ `at24/`, a 24Cxx EEPROM reader)
+    ├── scu/    AST2500 system control unit: one lock for all its writers
     └── timer/  Hardware timer driver (placeholder — Phase B)
 ```
 
