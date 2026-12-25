@@ -33,11 +33,13 @@ const (
 	regSource   = 0x20 // PTCR20 PWM output of each tach, for its type
 	regTrigger  = 0x28 // PTCR28 trigger
 	regResult   = 0x2c // PTCR2C result
+	regIntr     = 0x30 // PTCR30 interrupt control
 	regControlE = 0x40 // PTCR40 general control extension
 	regSourceE  = 0x60 // PTCR60 PWM output of each tach, bit 2
 
 	ctrlClock = 1 << 0
 	ctrlTachs = 16
+	tachMask  = 0xffff << ctrlTachs
 
 	// A PWM period of 256 clocks of 6 MHz, 23.4 kHz.
 	clockValue = 0x0000ff11
@@ -59,8 +61,9 @@ const (
 )
 
 const (
-	defaultPulses  = 2
-	defaultTimeout = time.Second
+	defaultPulses = 2
+	// One window takes 0.7 s by the formula that Linux has for this block.
+	defaultTimeout = 2 * time.Second
 	defaultPoll    = time.Millisecond
 )
 
@@ -70,6 +73,9 @@ var (
 	ErrTach = errors.New("pwmtach: no such tachometer")
 	// ErrConfig reports an unusable [Config].
 	ErrConfig = errors.New("pwmtach: invalid config")
+	// ErrDead reports a controller that does not keep its settings: it is in
+	// reset, or somebody else changed them.
+	ErrDead = errors.New("pwmtach: the controller is not running")
 	// ErrPWMPins reports pins that are PWM outputs already. The driver would
 	// switch the outputs off and stop the fans on them.
 	ErrPWMPins = errors.New("pwmtach: PWM pins are in use")
@@ -141,8 +147,26 @@ func New(cfg Config) (*Controller, error) {
 	c.write(regSource, 0)
 	c.write(regSourceE, 0)
 	c.write(regTrigger, 0)
-	c.write(regControl, uint32(cfg.Tachs)<<ctrlTachs|ctrlClock)
+	c.write(regIntr, 0)
+	c.write(regControl, c.control())
+	if err := c.check(); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+func (c *Controller) control() uint32 { return uint32(c.cfg.Tachs)<<ctrlTachs | ctrlClock }
+
+// check returns an error if the controller cannot measure. Without it, a dead
+// one looks like a fan that stands still.
+func (c *Controller) check() error {
+	if c.cfg.SCU.Read(scu.Reset)&scuResetPWM != 0 {
+		return fmt.Errorf("%w: held in reset", ErrDead)
+	}
+	if v := c.read(regControl); v&(tachMask|ctrlClock) != c.control() {
+		return fmt.Errorf("%w: PTCR00 is %#08x", ErrDead, v)
+	}
+	return nil
 }
 
 // RPM measures the speed at input n, from 0, and returns 0 for a fan that
@@ -161,7 +185,7 @@ func (c *Controller) RPM(n int) (uint32, error) {
 			return c.rpm(v & resultMask), nil
 		}
 		if !time.Now().Before(deadline) {
-			return 0, nil
+			return 0, c.check()
 		}
 	}
 }
