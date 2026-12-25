@@ -137,6 +137,22 @@ func TestReadStaysInRange(t *testing.T) {
 	}
 }
 
+func TestImplausibleCalibration(t *testing.T) {
+	for _, tt := range []struct {
+		offset int
+		ok     bool
+	}{{32, true}, {-32, true}, {33, false}, {-33, false}, {0x200, false}} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			f.offset = tt.offset
+			_, err := adc.New(f.config(1))
+			if (err == nil) != tt.ok || err != nil && !errors.Is(err, adc.ErrCalibration) {
+				t.Errorf("offset %d: %v, want ok = %v", tt.offset, err, tt.ok)
+			}
+		})
+	}
+}
+
 func TestErrors(t *testing.T) {
 	tests := []struct {
 		name string
