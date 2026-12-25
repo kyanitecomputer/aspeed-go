@@ -94,6 +94,20 @@ func TestUpdateOrder(t *testing.T) {
 	}
 }
 
+func TestLock(t *testing.T) {
+	f := newFake(true, nil)
+	if !f.unit().Lock() || f.open {
+		t.Errorf("a unit left open by a loader: open = %v", f.open)
+	}
+	if f.unit().Lock() || len(f.writes) != 1 {
+		t.Errorf("a locked unit: writes %x", f.writes)
+	}
+	f.unit().Update(0x90, 0, 1)
+	if f.regs[0x90] != 1 || f.open {
+		t.Errorf("SCU90 = %#x, open = %v after an update", f.regs[0x90], f.open)
+	}
+}
+
 func TestReleaseReset(t *testing.T) {
 	f := newFake(false, map[uint32]uint32{0x04: 0xf7cffedc})
 	f.unit().ReleaseReset(1 << 2)
