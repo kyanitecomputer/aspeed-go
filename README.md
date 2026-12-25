@@ -37,7 +37,7 @@ aspeed-go/
 ├── reg/        volatile MMIO primitives (Read32/Write32/SetBits32/…)
 └── hal/
     ├── uart/   16550 UART driver (placeholder — Phase B)
-    ├── gpio/   GPIO driver (placeholder — Phase B)
+    ├── gpio/   AST2500 parallel GPIOs
     ├── i2c/    AST2500 I2C master (+ `at24/`, a 24Cxx EEPROM reader)
     ├── scu/    AST2500 system control unit: one lock for all its writers
     └── timer/  Hardware timer driver (placeholder — Phase B)
