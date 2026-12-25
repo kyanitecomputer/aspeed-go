@@ -70,8 +70,13 @@ type Writer struct{ u Unit }
 // Read returns the register at off.
 func (w Writer) Read(off uint32) uint32 { return w.u.Read(off) }
 
-// Write stores val in the register at off.
-func (w Writer) Write(off, val uint32) { w.u.regs().Write(w.u.base()+off, val) }
+// Write stores val in the register at off. It reads the register afterwards:
+// the write is done before the key goes back, and before the caller goes on to
+// a block that it released.
+func (w Writer) Write(off, val uint32) {
+	w.u.regs().Write(w.u.base()+off, val)
+	_ = w.Read(off)
+}
 
 func (u Unit) regs() reg.Registers {
 	if u.Registers != nil {
