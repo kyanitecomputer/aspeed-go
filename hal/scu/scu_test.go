@@ -24,6 +24,8 @@ type fake struct {
 	open   bool
 	writes []write
 	lost   int
+	posted bool // the last write was not read back yet
+	unread bool // a write followed one that was not
 }
 
 func newFake(open bool, regs map[uint32]uint32) *fake {
@@ -37,6 +39,7 @@ func (f *fake) Read(addr uint32) uint32 {
 	defer runtime.Gosched()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.posted = f.posted && f.writes[len(f.writes)-1].off != addr-base
 	if addr == base {
 		if f.open {
 			return 1
@@ -50,6 +53,8 @@ func (f *fake) Write(addr, val uint32) {
 	defer runtime.Gosched()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.unread = f.unread || f.posted
+	f.posted = true
 	f.writes = append(f.writes, write{addr - base, val})
 	switch {
 	case addr == base:
@@ -78,6 +83,9 @@ func TestUpdateOrder(t *testing.T) {
 			f.unit().Update(0x90, 0x0f, 0x05)
 			if !slices.Equal(f.writes, tt.want) {
 				t.Errorf("writes %x, want %x", f.writes, tt.want)
+			}
+			if f.unread || f.posted {
+				t.Error("a write was not read back")
 			}
 			if f.open != tt.open {
 				t.Errorf("open = %v afterwards, want %v", f.open, tt.open)

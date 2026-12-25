@@ -13,8 +13,9 @@ import (
 
 // SCU registers (AST2500 datasheet, chapter on the System Control Unit).
 const (
-	// SCUBase is the base address of the SCU.
-	SCUBase = scu.AST2500Base
+	// SCUBase is the base address of the SCU, untyped so that it fits any
+	// address type.
+	SCUBase = 0x1e6e2000
 
 	offMACDelay = 0x48 // SCU48 MAC Interface Clock Delay Setting
 
@@ -106,9 +107,7 @@ func setDelays(u scu.Unit, mac int, d Delay) error {
 		scu48, _ := Pack(w.Read(offMACDelay), mac, d)
 		rst := w.Read(scu.Reset)
 		w.Write(scu.Reset, rst|bit)
-		_ = w.Read(scu.Reset)
 		w.Write(offMACDelay, scu48)
-		_ = w.Read(offMACDelay)
 		w.Write(scu.Reset, rst)
 	})
 	return nil
