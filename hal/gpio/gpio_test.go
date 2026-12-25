@@ -25,6 +25,7 @@ type fake struct {
 	latch   [8]uint32
 	dir     [8]uint32
 	outside [8]uint32
+	stuck   [8]uint32 // pins of another command source
 	writes  []write
 	t       *testing.T
 }
@@ -57,9 +58,9 @@ func (f *fake) Write(addr, val uint32) {
 	off := addr - base
 	f.writes = append(f.writes, write{off, val})
 	if i := slices.Index(dataRegs, off); i >= 0 {
-		f.latch[i] = val
+		f.latch[i] = f.latch[i]&f.stuck[i] | val&^f.stuck[i]
 	} else if i := slices.Index(dirRegs, off); i >= 0 {
-		f.dir[i] = val
+		f.dir[i] = f.dir[i]&f.stuck[i] | val&^f.stuck[i]
 	} else {
 		f.t.Errorf("write of %#x", off)
 	}
@@ -145,7 +146,9 @@ func TestDriveSetsTheLatchFirst(t *testing.T) {
 	const d1 = 1 << 25
 	f := &fake{}
 	l := newLine(t, f, 25)
-	l.Drive(true)
+	if err := l.Drive(true); err != nil {
+		t.Fatal(err)
+	}
 	want := []write{{0x000, d1}, {0x004, d1}}
 	if !slices.Equal(f.writes, want) {
 		t.Fatalf("writes %x, want %x", f.writes, want)
@@ -156,7 +159,9 @@ func TestDriveSetsTheLatchFirst(t *testing.T) {
 	if err := l.SetHigh(); err != nil || !high(t, l) {
 		t.Errorf("SetHigh: %v, high = %v", err, high(t, l))
 	}
-	l.Release()
+	if err := l.Release(); err != nil {
+		t.Error(err)
+	}
 	if set, _ := l.IsSetHigh(); l.IsOutput() || !set {
 		t.Errorf("after Release: output = %v, latch = %v", l.IsOutput(), set)
 	}
@@ -172,14 +177,72 @@ func TestLevelsStayOutOfTheLatch(t *testing.T) {
 	)
 	f := &fake{}
 	f.latch[0], f.dir[0] = d1|d3, d3 // D1 is an input, and low
-	newLine(t, f, 3).Drive(false)
+	if err := newLine(t, f, 3).Drive(false); err != nil {
+		t.Error(err)
+	}
 	if f.latch[0] != d1|d3 || f.dir[0] != a3|d3 {
 		t.Errorf("latch %#x, direction %#x, want %#x and %#x", f.latch[0], f.dir[0], d1|d3, a3|d3)
 	}
 	f.outside[0] = 0xffffffff
-	newLine(t, f, 27).Drive(false)
+	if err := newLine(t, f, 27).Drive(false); err != nil {
+		t.Error(err)
+	}
 	if f.latch[0] != d1 {
 		t.Errorf("latch %#x, want %#x", f.latch[0], d1)
+	}
+}
+
+// TestIgnoredChange has a pin that is not the ARM's: an output must not start
+// with a level that nobody asked for.
+func TestIgnoredChange(t *testing.T) {
+	const d1 = 1 << 25
+	f := &fake{}
+	f.stuck[0] = d1
+	l := newLine(t, f, 25)
+	for name, change := range map[string]func() error{
+		"Drive":   func() error { return l.Drive(true) },
+		"SetHigh": l.SetHigh,
+	} {
+		if err := change(); !errors.Is(err, gpio.ErrIgnored) {
+			t.Errorf("%s = %v, want ErrIgnored", name, err)
+		}
+	}
+	for _, w := range f.writes {
+		if w.off == 0x004 {
+			t.Error("the direction was written after the latch refused")
+		}
+	}
+	if err := l.Drive(false); !errors.Is(err, gpio.ErrIgnored) {
+		t.Errorf("Drive with a stuck direction = %v, want ErrIgnored", err)
+	}
+	f.dir[0] = d1
+	if err := l.Release(); !errors.Is(err, gpio.ErrIgnored) {
+		t.Errorf("Release = %v, want ErrIgnored", err)
+	}
+}
+
+func TestInputOnly(t *testing.T) {
+	for _, tt := range []struct {
+		pin gpio.Pin
+		ok  bool
+	}{{175, true}, {176, false}, {191, false}, {192, true}} {
+		f := &fake{}
+		l := newLine(t, f, tt.pin)
+		for name, change := range map[string]func() error{
+			"Drive":   func() error { return l.Drive(true) },
+			"SetHigh": l.SetHigh,
+			"SetLow":  l.SetLow,
+		} {
+			if err := change(); (err == nil) != tt.ok || err != nil && !errors.Is(err, gpio.ErrInputOnly) {
+				t.Errorf("%s of %s = %v, want ok = %v", name, tt.pin, err, tt.ok)
+			}
+		}
+		if err := l.Release(); err != nil {
+			t.Errorf("Release of %s = %v", tt.pin, err)
+		}
+		if !tt.ok && len(f.writes) != 0 {
+			t.Errorf("%s: writes %x", tt.pin, f.writes)
+		}
 	}
 }
 
@@ -192,7 +255,11 @@ func TestConcurrentLines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wg.Go(func() { l.Drive(true) })
+		wg.Go(func() {
+			if err := l.Drive(true); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 	wg.Wait()
 	if f.latch[0] != 0xffffffff || f.dir[0] != 0xffffffff {
