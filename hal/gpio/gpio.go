@@ -34,6 +34,10 @@ const (
 	pinsAB   = 4
 	letters  = 26
 
+	// W0 to X7 are also the analog inputs.
+	inputFirst Pin = 176
+	inputLast  Pin = 191
+
 	// regDataRead is GPIO0C0, the latch of the first bank.
 	regDataRead = 0x0c0
 )
@@ -51,8 +55,16 @@ var banks = [...]struct{ data, dir uint32 }{
 	{0x1e8, 0x1ec}, // AC
 }
 
-// ErrPin reports a number that is not a pin of the AST2500.
-var ErrPin = errors.New("gpio: no such pin")
+// Errors returned by the package.
+var (
+	// ErrPin reports a number that is not a pin of the AST2500.
+	ErrPin = errors.New("gpio: no such pin")
+	// ErrInputOnly reports an attempt to drive one of the pins W0 to X7.
+	ErrInputOnly = errors.New("gpio: the pin is an input only")
+	// ErrIgnored reports a register that did not take a change: the pin
+	// belongs to another command source than the ARM.
+	ErrIgnored = errors.New("gpio: the controller ignored the change")
+)
 
 // Pin is the number of a GPIO, counted as in Linux: A0 is 0, B0 is 8.
 type Pin uint8
@@ -151,49 +163,64 @@ func (l *Line) IsSetHigh() (bool, error) { return l.has(l.latch), nil }
 func (l *Line) IsOutput() bool { return l.has(l.dir) }
 
 // SetHigh sets the latch. It does not turn an input into an output, see
-// [Line.Drive]. The error is always nil.
+// [Line.Drive].
 func (l *Line) SetHigh() error { return l.set(true) }
 
 // SetLow clears the latch. It does not turn an input into an output, see
-// [Line.Drive]. The error is always nil.
+// [Line.Drive].
 func (l *Line) SetLow() error { return l.set(false) }
 
 func (l *Line) set(high bool) error {
+	if l.inputOnly() {
+		return fmt.Errorf("%w: %s", ErrInputOnly, l.pin)
+	}
 	l.c.mu.Lock()
 	defer l.c.mu.Unlock()
-	l.setLatch(high)
-	return nil
+	return l.setLatch(high)
 }
 
 // Drive makes the pin an output of the given level. The latch comes first, so
-// that the pin never shows the level of an earlier use.
-func (l *Line) Drive(high bool) {
+// that the pin never shows the level of an earlier use: if the latch does not
+// take the level, the direction stays as it is.
+func (l *Line) Drive(high bool) error {
+	if l.inputOnly() {
+		return fmt.Errorf("%w: %s", ErrInputOnly, l.pin)
+	}
 	l.c.mu.Lock()
 	defer l.c.mu.Unlock()
-	l.setLatch(high)
-	l.update(l.dir, l.dir, true)
+	if err := l.setLatch(high); err != nil {
+		return err
+	}
+	return l.update(l.dir, l.dir, true)
 }
 
 // Release makes the pin an input. The latch stays as it is.
-func (l *Line) Release() {
+func (l *Line) Release() error {
+	if l.inputOnly() {
+		return nil
+	}
 	l.c.mu.Lock()
 	defer l.c.mu.Unlock()
-	l.update(l.dir, l.dir, false)
+	return l.update(l.dir, l.dir, false)
 }
 
-func (l *Line) setLatch(high bool) { l.update(l.latch, l.data, high) }
+func (l *Line) inputOnly() bool { return l.pin >= inputFirst && l.pin <= inputLast }
+
+func (l *Line) setLatch(high bool) error { return l.update(l.latch, l.data, high) }
 
 // update sets the bit of the line in the value of from and stores it in to.
-// The read at the end completes the write before the caller goes on to a
-// register of another block.
-func (l *Line) update(from, to uint32, on bool) {
+// from then has to show the change.
+func (l *Line) update(from, to uint32, on bool) error {
 	r := l.c.cfg.Registers
 	v := r.Read(from) &^ l.bit
 	if on {
 		v |= l.bit
 	}
 	r.Write(to, v)
-	_ = r.Read(from)
+	if l.has(from) != on {
+		return fmt.Errorf("%w: %s", ErrIgnored, l.pin)
+	}
+	return nil
 }
 
 func (l *Line) has(addr uint32) bool { return l.c.cfg.Registers.Read(addr)&l.bit != 0 }
