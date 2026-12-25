@@ -5,7 +5,10 @@ package ast2500net
 
 import (
 	"errors"
+	"slices"
 	"testing"
+
+	"src.kyanite.computer/aspeed-go/hal/scu"
 )
 
 // fstartSCU48 is what fstart programs for the MJ11: TX delay 8 and RX delay 2
@@ -76,5 +79,40 @@ func TestPackUnpackRoundTrip(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+type fakeSCU struct {
+	regs   map[uint32]uint32
+	writes [][2]uint32
+}
+
+func (f *fakeSCU) Read(addr uint32) uint32 { return f.regs[addr-SCUBase] }
+
+func (f *fakeSCU) Write(addr, val uint32) {
+	f.writes = append(f.writes, [2]uint32{addr - SCUBase, val})
+	f.regs[addr-SCUBase] = val
+}
+
+// TestSetDelaysOrder checks that the delay only changes while the MAC is in
+// reset, and that a MAC another driver holds in reset stays there.
+func TestSetDelaysOrder(t *testing.T) {
+	f := &fakeSCU{regs: map[uint32]uint32{0x04: 1 << 11, 0x48: fstartSCU48}}
+	if err := setDelays(scu.Unit{Registers: f}, 2, Delay{TX: 8, RX: 3}); err != nil {
+		t.Fatal(err)
+	}
+	want := [][2]uint32{
+		{0x00, 0x1688a8a8},
+		{0x04, 1<<11 | 1<<12},
+		{0x48, fstartSCU48&^(0x3f<<18) | 3<<18},
+		{0x04, 1 << 11},
+		{0x00, 1},
+	}
+	if !slices.Equal(f.writes, want) {
+		t.Errorf("writes %x, want %x", f.writes, want)
+	}
+	f.writes = nil
+	if err := setDelays(scu.Unit{Registers: f}, 3, Delay{}); !errors.Is(err, ErrBadMAC) || len(f.writes) != 0 {
+		t.Errorf("MAC3: err = %v, writes %x", err, f.writes)
 	}
 }

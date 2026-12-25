@@ -130,18 +130,7 @@ var (
 
 // Registers is 32-bit register access. The default reads and writes physical
 // memory; tests and models substitute their own.
-type Registers interface {
-	// Read returns the register at addr.
-	Read(addr uint32) uint32
-	// Write stores val in the register at addr.
-	Write(addr, val uint32)
-}
-
-type mmio struct{}
-
-func (mmio) Read(addr uint32) uint32 { return reg.Read(addr) }
-
-func (mmio) Write(addr, val uint32) { reg.Write(addr, val) }
+type Registers = reg.Registers
 
 // BusBase returns the base address of the register block of bus (1 to 14) in
 // the I2C block starting at global.
@@ -197,7 +186,7 @@ func (c *Config) Normalize() error {
 		c.Timeout = defaultTimeout
 	}
 	if c.Registers == nil {
-		c.Registers = mmio{}
+		c.Registers = reg.Memory{}
 	}
 	if c.Now == nil {
 		c.Now = time.Now

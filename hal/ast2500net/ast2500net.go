@@ -8,20 +8,17 @@ package ast2500net
 import (
 	"errors"
 
-	"src.kyanite.computer/aspeed-go/reg"
+	"src.kyanite.computer/aspeed-go/hal/scu"
 )
 
 // SCU registers (AST2500 datasheet, chapter on the System Control Unit).
 const (
 	// SCUBase is the base address of the SCU.
-	SCUBase = 0x1e6e2000
+	SCUBase = scu.AST2500Base
 
-	offProtect  = 0x00
-	offReset    = 0x04 // SCU04 System Reset Control: bit 11 MAC1, bit 12 MAC2
 	offMACDelay = 0x48 // SCU48 MAC Interface Clock Delay Setting
 
-	protectKey = 0x1688a8a8
-
+	// SCU04 bits.
 	resetMAC1 = 1 << 11
 	resetMAC2 = 1 << 12
 
@@ -88,31 +85,31 @@ func Pack(scu48 uint32, mac int, d Delay) (uint32, error) {
 
 // Delays reads the delays of MAC 1 or 2.
 func Delays(mac int) (Delay, error) {
-	return Unpack(reg.Read(SCUBase+offMACDelay), mac)
+	return Unpack(scu.Unit{}.Read(offMACDelay), mac)
 }
 
 // SetDelays changes the delays of MAC 1 or 2. SCU48 "can only be modified
 // when the MAC controller is at reset state" (SCU04), so the MAC is put in
 // reset around the write and released again if it ran. A MAC in reset loses
 // its registers: the driver has to initialise it again afterwards.
-func SetDelays(mac int, d Delay) error {
-	scu48, err := Pack(reg.Read(SCUBase+offMACDelay), mac, d)
-	if err != nil {
+func SetDelays(mac int, d Delay) error { return setDelays(scu.Unit{}, mac, d) }
+
+func setDelays(u scu.Unit, mac int, d Delay) error {
+	if _, err := Pack(0, mac, d); err != nil {
 		return err
 	}
 	bit := uint32(resetMAC1)
 	if mac == 2 {
 		bit = resetMAC2
 	}
-
-	reg.Write(SCUBase+offProtect, protectKey)
-	defer reg.Write(SCUBase+offProtect, 1)
-
-	rst := reg.Read(SCUBase + offReset)
-	reg.Write(SCUBase+offReset, rst|bit)
-	_ = reg.Read(SCUBase + offReset)
-	reg.Write(SCUBase+offMACDelay, scu48)
-	_ = reg.Read(SCUBase + offMACDelay)
-	reg.Write(SCUBase+offReset, rst)
+	u.Unlocked(func(w scu.Writer) {
+		scu48, _ := Pack(w.Read(offMACDelay), mac, d)
+		rst := w.Read(scu.Reset)
+		w.Write(scu.Reset, rst|bit)
+		_ = w.Read(scu.Reset)
+		w.Write(offMACDelay, scu48)
+		_ = w.Read(offMACDelay)
+		w.Write(scu.Reset, rst)
+	})
 	return nil
 }
