@@ -40,6 +40,7 @@ aspeed-go/
     ├── adc/    AST2500 analog inputs
     ├── gpio/   AST2500 parallel GPIOs
     ├── i2c/    AST2500 I2C master (+ `at24/`, a 24Cxx EEPROM reader)
+    ├── pwmtach/ AST2500 fan tachometers
     ├── scu/    AST2500 system control unit: one lock for all its writers
     └── timer/  Hardware timer driver (placeholder — Phase B)
 ```
