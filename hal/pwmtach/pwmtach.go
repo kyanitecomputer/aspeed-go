@@ -182,6 +182,9 @@ func (c *Controller) RPM(n int) (uint32, error) {
 	c.write(regTrigger, 1<<n)
 	for deadline := time.Now().Add(c.cfg.Timeout); ; time.Sleep(defaultPoll) {
 		if v := c.read(regResult); v&resultDone != 0 {
+			if err := c.check(); err != nil {
+				return 0, err
+			}
 			return c.rpm(v & resultMask), nil
 		}
 		if !time.Now().Before(deadline) {

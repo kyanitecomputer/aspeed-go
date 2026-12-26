@@ -28,8 +28,9 @@ type fake struct {
 	counts [pwmtach.NumTachs]uint32
 	at     time.Time // of the trigger
 	writes []write
-	dead   bool // writes to the controller are lost
-	held   bool // the reset stays
+	dead   bool   // writes to the controller are lost
+	held   bool   // the reset stays
+	stale  uint32 // a result that never goes away
 }
 
 func newFake() *fake {
@@ -43,6 +44,9 @@ func newFake() *fake {
 func (f *fake) Read(addr uint32) uint32 {
 	if addr != ptcr+0x2c {
 		return f.regs[addr]
+	}
+	if f.stale != 0 {
+		return f.stale
 	}
 	for n, count := range f.counts {
 		if f.regs[ptcr+0x28] == 1<<n && f.regs[ptcr]>>(16+n)&1 != 0 && count != 0 &&
@@ -163,6 +167,10 @@ func TestDeadController(t *testing.T) {
 				set(f)
 				if rpm, err := c.RPM(0); !errors.Is(err, pwmtach.ErrDead) {
 					t.Errorf("RPM = %d, %v, want ErrDead", rpm, err)
+				}
+				f.stale = 1<<31 | 27397
+				if rpm, err := c.RPM(0); !errors.Is(err, pwmtach.ErrDead) {
+					t.Errorf("with an old result: RPM = %d, %v, want ErrDead", rpm, err)
 				}
 			})
 		})
