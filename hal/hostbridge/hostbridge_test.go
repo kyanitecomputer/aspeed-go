@@ -25,11 +25,13 @@ const (
 type write struct{ addr, val uint32 }
 
 // fake is the SCU, which ignores writes while it is locked, and the LPC
-// controller. Writes to the addresses in stuck are lost.
+// controller. Writes to the addresses in stuck are lost. host runs after each
+// write of the BMC.
 type fake struct {
 	regs   map[uint32]uint32
 	stuck  map[uint32]bool
 	writes []write
+	host   func()
 }
 
 // newFake has the values of the board under cairn: HICR5 and SCU180 are those
@@ -44,6 +46,9 @@ func (f *fake) Read(addr uint32) uint32 { return f.regs[addr] }
 
 func (f *fake) Write(addr, val uint32) {
 	f.writes = append(f.writes, write{addr, val})
+	if f.host != nil {
+		defer f.host()
+	}
 	switch {
 	case f.stuck[addr]:
 	case addr == scu00:
@@ -121,5 +126,54 @@ func TestCloseReportsWhatStaysOpen(t *testing.T) {
 				t.Errorf("%s stuck: %v", name, err)
 			}
 		}
+	}
+}
+
+// attack has the host open iLPC2AHB through P2A and P2A through iLPC2AHB, as
+// long as it has one of them, up to n times.
+func (f *fake) attack(n int) (used *int) {
+	used = new(int)
+	f.host = func() {
+		p2a := f.regs[scu180]&(1<<1) != 0 && f.regs[scu2c]&(1<<23) == 0
+		ilpc := f.regs[hicrb]&(1<<6) == 0
+		switch {
+		case *used == n:
+			return
+		case p2a && !ilpc:
+			f.regs[hicrb] &^= 1 << 6
+		case ilpc && !p2a:
+			f.regs[scu180] |= 1 << 1
+			f.regs[scu2c] &^= 1 << 23
+		default:
+			return
+		}
+		*used++
+	}
+	return used
+}
+
+func TestCloseAgainstAHostThatWrites(t *testing.T) {
+	for _, n := range []int{1, 2, 7, 50} {
+		f := newFake()
+		used := f.attack(n)
+		if err := hostbridge.Close(f.config()); err != nil {
+			t.Errorf("a host that opens a bridge %d times: %v", n, err)
+		}
+		if err := hostbridge.Check(f.config()); err != nil || *used != n {
+			t.Errorf("after %d of %d attempts: %v", *used, n, err)
+		}
+	}
+}
+
+func TestCloseGivesUp(t *testing.T) {
+	f := newFake()
+	f.attack(-1)
+	if err := hostbridge.Close(f.config()); !errors.Is(err, hostbridge.ErrOpen) {
+		t.Errorf("a host that always wins: %v, want ErrOpen", err)
+	}
+	f = newFake()
+	f.stuck[hicrb] = true
+	if err := hostbridge.Close(f.config()); !errors.Is(err, hostbridge.ErrOpen) || len(f.writes) > 200 {
+		t.Errorf("a stuck register: %v after %d writes, want ErrOpen", err, len(f.writes))
 	}
 }
