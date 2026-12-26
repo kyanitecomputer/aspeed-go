@@ -53,6 +53,11 @@ const (
 	resetXDMA = 1 << 25
 )
 
+// maxPasses is how often Close goes over the registers. A host that keeps
+// writing can open one bridge again through another that is not closed yet, and
+// has to win that race in every pass to stay in. A pass takes microseconds.
+const maxPasses = 100
+
 // ErrOpen reports registers that do not have a bridge closed.
 var ErrOpen = errors.New("hostbridge: a bridge is open")
 
@@ -111,22 +116,34 @@ func (s setting) closed(v uint32) bool { return v&(s.clear|s.set) == s.set }
 //   - LPC to the SPI flash of the host
 //   - X-DMA, which stays in reset
 //
-// A bridge that is closed already is not written.
+// A bridge that is closed already is not written. If the host opens one again
+// meanwhile, Close repeats all of it, up to a bound, and returns [ErrOpen] if a
+// bridge is still open then.
 func Close(cfg Config) error {
 	cfg.Normalize()
+	var err error
+	for range maxPasses {
+		cfg.pass()
+		if err = Check(cfg); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+func (c *Config) pass() {
 	for _, s := range settings {
-		v := cfg.read(s)
+		v := c.read(s)
 		if s.closed(v) {
 			continue
 		}
 		if s.lpc {
-			cfg.Registers.Write(cfg.LPCBase+s.off, v&^s.clear|s.set)
-			_ = cfg.read(s)
+			c.Registers.Write(c.LPCBase+s.off, v&^s.clear|s.set)
+			_ = c.read(s)
 			continue
 		}
-		cfg.SCU.Update(s.off, s.clear, s.set)
+		c.SCU.Update(s.off, s.clear, s.set)
 	}
-	return Check(cfg)
 }
 
 // Check returns [ErrOpen] with the registers that leave a bridge open. It
