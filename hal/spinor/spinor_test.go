@@ -276,10 +276,17 @@ func TestWriterYields(t *testing.T) {
 		"program": func() error { _, err := n.WriteAt([]byte{0}, storeBase); return err },
 		"erase":   func() error { return n.EraseBlock(storeBase) },
 	} {
+		// One yield is no promise: every 61st time the scheduler looks at the
+		// global queue first, and finds the writer there.
 		var ran atomic.Bool
 		go ran.Store(true)
-		if err := op(); err != nil {
-			t.Fatal(err)
+		for range 10 {
+			if err := op(); err != nil {
+				t.Fatal(err)
+			}
+			if ran.Load() {
+				break
+			}
 		}
 		if !ran.Load() {
 			t.Errorf("%s: no other goroutine ran", name)
