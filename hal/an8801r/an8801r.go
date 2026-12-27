@@ -145,18 +145,33 @@ func (d *Device) RestartAutoNegotiation() error {
 // WaitLink waits for link and returns the negotiated mode.
 func (d *Device) WaitLink(timeout time.Duration) (Link, error) {
 	deadline := time.Now().Add(timeout)
-	_, _ = d.read(regBMSR)
+	_, _ = d.read(regBMSR) // the first access after a reset may fail
 	for time.Now().Before(deadline) {
-		status, err := d.read(regBMSR)
-		if err != nil {
-			return Link{}, err
-		}
-		if status&bmsrLink != 0 && status&bmsrANDone != 0 {
-			return d.negotiatedLink()
+		link, up, err := d.Status()
+		if up || err != nil {
+			return link, err
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	return Link{}, ErrTimeout
+}
+
+// Status returns the negotiated mode, and whether the link is up and the
+// negotiation is over. It does not wait. The link bit latches low, so it is read
+// twice to see the present state.
+func (d *Device) Status() (link Link, up bool, err error) {
+	if _, err := d.read(regBMSR); err != nil {
+		return Link{}, false, err
+	}
+	status, err := d.read(regBMSR)
+	if err != nil {
+		return Link{}, false, err
+	}
+	if status&bmsrLink == 0 || status&bmsrANDone == 0 {
+		return Link{}, false, nil
+	}
+	link, err = d.negotiatedLink()
+	return link, err == nil, err
 }
 
 // rgmiiSpeedReg selects the PHY's RGMII speed mode. The vendor driver sets
