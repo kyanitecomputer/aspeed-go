@@ -195,6 +195,23 @@ func TestFiltersTurnUserModeOff(t *testing.T) {
 	}
 }
 
+func TestWithoutFiltersTheirRegistersDoNotCount(t *testing.T) {
+	m := newModel(spinortest.Erased(spinortest.MicronMT25QL512(), chipSize))
+	m.regs[offCmdFlt], m.regs[offAddrFlt] = 0xffffffff, 0xffffffff
+	cfg := spi.DefaultFMCConfig()
+	cfg.Registers, cfg.Memory, cfg.NoFilters = m, m, true
+	m.noFilters, m.regs[offStatus] = true, 0x600 // other flags on the AST2400
+	f, err := spi.NewFMC(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := f.Device(0)
+	var id [3]byte
+	if err := d.Command([]byte{0x9f}, id[:]); err != nil || id != [3]byte{0x20, 0xba, 0x20} {
+		t.Errorf("Command = %v, ID %x", err, id)
+	}
+}
+
 func TestAbortedCommandIsReportedAndCleared(t *testing.T) {
 	m, _, d := setup(t)
 	m.regs[offStatus] = 1 << 10

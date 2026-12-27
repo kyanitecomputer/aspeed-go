@@ -127,6 +127,10 @@ type FMCConfig struct {
 	// 15 as in the datasheet; 0 is HCLK/16. The read setting of the loader
 	// is calibrated for fast dual reads, which the commands do not need.
 	UserClock uint8
+	// NoFilters says that the controller has no write filters and does not report
+	// their aborts, as the one of the AST2400, which is otherwise used like that
+	// of the AST2500.
+	NoFilters bool
 	// Registers overrides register access, for tests and models.
 	Registers Registers
 	// Memory overrides access to the flash windows, for tests and models.
@@ -236,6 +240,14 @@ func NewFMC(cfg FMCConfig) (*FMC, error) {
 	for cs := range NumFMCCS {
 		f.prot.CEWrite[cs] = ceType>>(ceWriteShift+cs)&1 != 0
 	}
+	if !cfg.NoFilters {
+		f.readFilters()
+		f.write(fmcStatus, statusAbort|statusProtected)
+	}
+	return f, nil
+}
+
+func (f *FMC) readFilters() {
 	f.prot.CommandFilter = f.read(fmcCmdFlt)&filterOn != 0
 	addr := f.read(fmcAddrFlt)
 	for i := range filterModes {
@@ -243,8 +255,6 @@ func NewFMC(cfg FMCConfig) (*FMC, error) {
 			f.prot.AddressFilter = true
 		}
 	}
-	f.write(fmcStatus, statusAbort|statusProtected)
-	return f, nil
 }
 
 func (f *FMC) read(off uint32) uint32 { return f.cfg.Registers.Read(f.cfg.Base + off) }
@@ -316,7 +326,7 @@ func (d *FMCDevice) transact(tx, rx []byte) error {
 	f.write(ctl, saved)
 	f.write(fmcCEType, ceType)
 
-	if f.read(fmcStatus)&(statusAbort|statusProtected) != 0 {
+	if !f.cfg.NoFilters && f.read(fmcStatus)&(statusAbort|statusProtected) != 0 {
 		f.write(fmcStatus, statusAbort|statusProtected)
 		return ErrAborted
 	}
