@@ -47,6 +47,8 @@ type fmcModel struct {
 
 	// ceTypeLocked drops writes to FMC00, as the lock bits of FMCA8 do.
 	ceTypeLocked bool
+	// noFilters makes the filter registers mere values, as on the AST2400.
+	noFilters bool
 	// dmaStuck keeps the DMA from finishing.
 	dmaStuck bool
 
@@ -109,6 +111,9 @@ func (m *fmcModel) Write(addr, val uint32) {
 }
 
 func (m *fmcModel) userModeOff() bool {
+	if m.noFilters {
+		return false
+	}
 	if m.regs[offCmdFlt]&1 != 0 {
 		return true
 	}
