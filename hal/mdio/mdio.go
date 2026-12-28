@@ -3,12 +3,18 @@ package mdio
 
 import (
 	"errors"
+	"time"
 
 	"src.kyanite.computer/aspeed-go/reg"
 )
 
-// AST2700 MDIO controller base addresses.
+// MDIO controller base addresses.
 const (
+	AST2600MDIO1 = 0x1e650000
+	AST2600MDIO2 = 0x1e650008
+	AST2600MDIO3 = 0x1e650010
+	AST2600MDIO4 = 0x1e650018
+
 	AST2700MDIO0 = 0x14040000
 	AST2700MDIO1 = 0x14040008
 	AST2700MDIO2 = 0x14040010
@@ -26,6 +32,10 @@ const (
 	opC45Read  = 3
 
 	dataIdle = 1 << 16
+
+	// busTimeout is many times the 0.2 ms that an access takes with the
+	// slowest MDC after a reset.
+	busTimeout = 5 * time.Millisecond
 )
 
 // ErrTimeout is returned when an access does not complete in time.
@@ -34,7 +44,7 @@ var ErrTimeout = errors.New("mdio: timeout")
 // ErrClause45 is returned by a bus that only speaks Clause 22.
 var ErrClause45 = errors.New("mdio: clause 45 not supported")
 
-// Bus is an ASPEED MDIO controller.
+// Bus is an ASPEED MDIO controller, a block of its own since the AST2600.
 type Bus struct {
 	Base uint32
 }
@@ -72,20 +82,31 @@ func (b *Bus) op(st, op uint32, phyAddr, regAddr uint8, value uint16) error {
 	reg.Write(b.Base+offCtrl, ctrl)
 	_ = reg.Read(b.Base + offCtrl)
 	_ = reg.Read(b.Base + offCtrl)
-	for range 1000 {
-		if reg.Read(b.Base+offCtrl)&ctrlFire == 0 {
-			return nil
-		}
+	if !within(busTimeout, func() bool { return reg.Read(b.Base+offCtrl)&ctrlFire == 0 }) {
+		return ErrTimeout
 	}
-	return ErrTimeout
+	return nil
 }
 
 func (b *Bus) data() (uint16, error) {
-	for range 1000 {
-		data := reg.Read(b.Base + offData)
-		if data&dataIdle != 0 {
-			return uint16(data), nil
+	var data uint32
+	if !within(busTimeout, func() bool {
+		data = reg.Read(b.Base + offData)
+		return data&dataIdle != 0
+	}) {
+		return 0, ErrTimeout
+	}
+	return uint16(data), nil
+}
+
+// within calls done until it returns true, and reports whether it did in time.
+// The last call comes after the timeout, so that a goroutine that was not
+// scheduled meanwhile still sees an access that is done.
+func within(timeout time.Duration, done func() bool) bool {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); {
+		if done() {
+			return true
 		}
 	}
-	return 0, ErrTimeout
+	return done()
 }
