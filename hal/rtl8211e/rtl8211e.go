@@ -90,7 +90,8 @@ type Status struct {
 	// Up is set once the link is up and auto-negotiation has completed.
 	Up   bool
 	Link Link
-	// BMSR and PHYSR are the raw registers, for diagnostics.
+	// BMSR and PHYSR are the raw registers, for diagnostics. A generic PHY
+	// has no PHYSR.
 	BMSR, PHYSR uint16
 }
 
@@ -104,6 +105,9 @@ type Entry struct {
 type Device struct {
 	MDIO MDIOBus
 	Addr uint8
+	// Generic says that it is another PHY, of which the driver then uses only
+	// the registers that every gigabit PHY has.
+	Generic bool
 }
 
 // Scan reads the identifier of every address and returns those that answer.
@@ -215,15 +219,16 @@ func (d *Device) Status() (Status, error) {
 	if err != nil {
 		return st, err
 	}
-	physr, err := d.MDIO.Read(d.Addr, 0, regPHYSR)
-	if err != nil {
-		return st, err
+	st.BMSR = bmsr
+	if !d.Generic {
+		if st.PHYSR, err = d.MDIO.Read(d.Addr, 0, regPHYSR); err != nil {
+			return st, err
+		}
 	}
-	st.BMSR, st.PHYSR = bmsr, physr
 	if bmsr&bmsrLink == 0 || bmsr&bmsrANDone == 0 {
 		return st, nil
 	}
-	if link, ok := linkFromPHYSR(physr); ok {
+	if link, ok := linkFromPHYSR(st.PHYSR); ok {
 		st.Up, st.Link = true, link
 		return st, nil
 	}

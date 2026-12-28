@@ -1,5 +1,5 @@
 // Package ftgmac100 provides a poll-mode Faraday FTGMAC100 Ethernet driver for
-// the ASPEED AST2500 and AST2700 MACs.
+// the ASPEED AST2400, AST2500, AST2600 and AST2700 MACs.
 package ftgmac100
 
 import (
@@ -23,6 +23,12 @@ const (
 	// of Ethernet MAC #1/#2" (chapter 16).
 	AST2500MAC1 = 0x1e660000
 	AST2500MAC2 = 0x1e680000
+
+	// The third MAC of the AST2600 is between the first two.
+	AST2600MAC1 = 0x1e660000
+	AST2600MAC2 = 0x1e680000
+	AST2600MAC3 = 0x1e670000
+	AST2600MAC4 = 0x1e690000
 
 	offISR       = 0x000
 	offIER       = 0x004
@@ -119,6 +125,7 @@ const (
 
 	// VariantAST2500 has 32-bit ring base addresses and the 16-byte
 	// descriptors of the datasheet. A speed change needs a software reset.
+	// The MACs of the AST2400 and AST2600 are the same for this driver.
 	VariantAST2500
 )
 

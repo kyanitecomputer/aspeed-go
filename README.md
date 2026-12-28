@@ -9,25 +9,24 @@ small helper cores of the same chips see [aspeed-rs](https://github.com/kyanitec
 
 ## Drivers
 
-| Package | Does | AST2500 | AST2700 |
-|---|---|---|---|
-| `hal/scu` | System control: resets, clocks, pin functions, behind one lock | yes | |
-| `hal/gpio` | Parallel GPIOs | yes | |
-| `hal/adc` | Analog inputs | yes | |
-| `hal/pwmtach` | Measures fan speed. Does not drive fans | yes | |
-| `hal/i2c`, `hal/i2c/at24` | I2C master, and EEPROMs on it | yes | |
-| `hal/hostbridge` | Closes the host's ways into the BMC (CVE-2019-6260) | yes | |
-| `hal/spi`, `hal/spinor` | Flash controller, and SPI NOR chips on it | yes | yes |
-| `hal/ftgmac100`, `hal/mdio` | Ethernet MAC and its management bus | yes | yes |
-| `hal/ast2500net`, `hal/ast2700net` | Board bring-up for Ethernet | yes | yes |
-| `hal/aspeedgfx`, `hal/framebuffer`, `hal/edid` | Display output | | yes |
-| `hal/videoengine` | Captures and compresses the host's screen | | yes |
-| `hal/usb/ehci`, `hal/usb/vhub` | USB host and device, bring-up only | | yes |
-| `hal/otp` | One-time programmable memory | | yes |
+| Package | Does | AST2500 | AST2600 | AST2700 |
+|---|---|---|---|---|
+| `hal/scu` | System control: resets, clocks, pin functions, behind one lock | yes | yes | |
+| `hal/gpio` | Parallel GPIOs | yes | | |
+| `hal/adc` | Analog inputs | yes | | |
+| `hal/pwmtach` | Measures fan speed. Does not drive fans | yes | | |
+| `hal/i2c`, `hal/i2c/at24` | I2C master, and EEPROMs on it | yes | | |
+| `hal/hostbridge` | Closes the host's ways into the BMC (CVE-2019-6260) | yes | | |
+| `hal/spi`, `hal/spinor` | Flash controller, and SPI NOR chips on it | yes | yes | yes |
+| `hal/ftgmac100`, `hal/mdio` | Ethernet MAC and its management bus | yes | yes | yes |
+| `hal/ast2500net`, `hal/ast2600net`, `hal/ast2700net` | Board bring-up for Ethernet | yes | yes | yes |
+| `hal/aspeedgfx`, `hal/framebuffer`, `hal/edid` | Display output | | | yes |
+| `hal/videoengine` | Captures and compresses the host's screen | | | yes |
+| `hal/usb/ehci`, `hal/usb/vhub` | USB host and device, bring-up only | | | yes |
+| `hal/otp` | One-time programmable memory | | | yes |
 
 `hal/rtl8211e` and `hal/an8801r` are Ethernet PHYs, `hal/uart` has helpers for 16550 UARTs,
-and `hal/timer` is a placeholder. The flash controller also knows the AST2600, which has no
-other drivers yet.
+and `hal/timer` is a placeholder. The drivers for the AST2600 have only run in emulators.
 
 Where a fitting interface exists, drivers implement
 [embedded-go-hal](https://github.com/kyanitecomputer/embedded-go-hal), the only dependency.

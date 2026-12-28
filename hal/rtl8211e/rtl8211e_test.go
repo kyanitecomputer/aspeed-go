@@ -264,6 +264,19 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestStatusOfAnotherPHY(t *testing.T) {
+	b := newFakeBus()
+	b.add(0, map[uint16]uint16{
+		regBMSR: bmsrLink | bmsrANDone, regPHYSR: physrResolved | physrLink,
+		regGBCR: gbcr1000Full, regGBSR: gbsr1000Full,
+	})
+	got, err := (&Device{MDIO: b, Generic: true}).Status()
+	want := Status{Up: true, Link: Link{1000, true}, BMSR: bmsrLink | bmsrANDone}
+	if err != nil || got != want {
+		t.Fatalf("Status = %+v, %v, want %+v", got, err, want)
+	}
+}
+
 func TestStatusReadsBMSRTwice(t *testing.T) {
 	b := newFakeBus()
 	b.add(0, rtl(map[uint16]uint16{}))

@@ -79,15 +79,10 @@ func (b *MACBus) selectOld() {
 }
 
 func (b *MACBus) wait(busy uint32) error {
-	deadline := time.Now().Add(macTimeout)
-	for {
-		if reg.Read(b.Base+macOffPHYCR)&busy == 0 {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return ErrTimeout
-		}
+	if !within(macTimeout, func() bool { return reg.Read(b.Base+macOffPHYCR)&busy == 0 }) {
+		return ErrTimeout
 	}
+	return nil
 }
 
 // macPHYCR returns the old-interface PHYCR value that starts op.
