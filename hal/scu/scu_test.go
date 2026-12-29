@@ -135,6 +135,17 @@ func TestConcurrentUpdates(t *testing.T) {
 	}
 }
 
+// TestUpdateInCrash has a goroutine that died with the lock.
+func TestUpdateInCrash(t *testing.T) {
+	f := newFake(false, map[uint32]uint32{0x8c: 0x0f})
+	f.unit().Unlocked(func(scu.Writer) {
+		f.unit().UpdateInCrash(0x8c, 0x01, 0x700)
+	})
+	if f.regs[0x8c] != 0x70e || f.open {
+		t.Errorf("SCU8C = %#x, open = %v", f.regs[0x8c], f.open)
+	}
+}
+
 func TestPanicLocksAgain(t *testing.T) {
 	f := newFake(false, nil)
 	func() {

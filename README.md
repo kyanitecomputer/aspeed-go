@@ -13,6 +13,7 @@ small helper cores of the same chips see [aspeed-rs](https://github.com/kyanitec
 |---|---|---|---|---|
 | `hal/scu` | System control: resets, clocks, pin functions, behind one lock | yes | yes | |
 | `hal/gpio` | Parallel GPIOs | yes | | |
+| `hal/frontpanel` | Front panel buttons: passed on to the host by the SoC, or pressed by software | yes | | |
 | `hal/adc` | Analog inputs | yes | | |
 | `hal/pwmtach` | Measures fan speed. Does not drive fans | yes | | |
 | `hal/i2c`, `hal/i2c/at24` | I2C master, and EEPROMs on it | yes | | |

@@ -42,17 +42,17 @@ const (
 	regDataRead = 0x0c0
 )
 
-// banks holds the data value and direction registers of each 32 pins
-// (AST2500 datasheet v1.8, "GPIO Controller").
-var banks = [...]struct{ data, dir uint32 }{
-	{0x000, 0x004}, // A to D
-	{0x020, 0x024}, // E to H
-	{0x070, 0x074}, // I to L
-	{0x078, 0x07c}, // M to P
-	{0x080, 0x084}, // Q to T
-	{0x088, 0x08c}, // U to X
-	{0x1e0, 0x1e4}, // Y to AB
-	{0x1e8, 0x1ec}, // AC
+// banks holds the data value, direction and reset tolerant registers of each 32
+// pins (AST2500 datasheet v1.8, "GPIO Controller").
+var banks = [...]struct{ data, dir, keep uint32 }{
+	{0x000, 0x004, 0x01c}, // A to D
+	{0x020, 0x024, 0x03c}, // E to H
+	{0x070, 0x074, 0x0ac}, // I to L
+	{0x078, 0x07c, 0x0fc}, // M to P
+	{0x080, 0x084, 0x12c}, // Q to T
+	{0x088, 0x08c, 0x15c}, // U to X
+	{0x1e0, 0x1e4, 0x18c}, // Y to AB
+	{0x1e8, 0x1ec, 0x1bc}, // AC
 }
 
 // Errors returned by the package.
@@ -129,6 +129,7 @@ func (c *Controller) Line(p Pin) (*Line, error) {
 		pin:   p,
 		data:  c.cfg.Base + banks[bank].data,
 		dir:   c.cfg.Base + banks[bank].dir,
+		keep:  c.cfg.Base + banks[bank].keep,
 		latch: c.cfg.Base + regDataRead + uint32(4*bank),
 		bit:   1 << (p % bankPins),
 	}, nil
@@ -137,10 +138,10 @@ func (c *Controller) Line(p Pin) (*Line, error) {
 // Line is one pin. The pin has to be a GPIO in the system control unit; the
 // line does not select that function.
 type Line struct {
-	c                *Controller
-	pin              Pin
-	data, dir, latch uint32
-	bit              uint32
+	c                      *Controller
+	pin                    Pin
+	data, dir, keep, latch uint32
+	bit                    uint32
 }
 
 var (
@@ -202,6 +203,18 @@ func (l *Line) Release() error {
 	l.c.mu.Lock()
 	defer l.c.mu.Unlock()
 	return l.update(l.dir, l.dir, false)
+}
+
+// KeepOverReset says whether the pin keeps its level and direction when a
+// watchdog resets the SoC. Without it the pin becomes an input then. A full-chip
+// watchdog reset and SRST# take the setting itself back.
+func (l *Line) KeepOverReset(keep bool) error {
+	if l.inputOnly() {
+		return fmt.Errorf("%w: %s", ErrInputOnly, l.pin)
+	}
+	l.c.mu.Lock()
+	defer l.c.mu.Unlock()
+	return l.update(l.keep, l.keep, keep)
 }
 
 func (l *Line) inputOnly() bool { return l.pin >= inputFirst && l.pin <= inputLast }
