@@ -24,6 +24,7 @@ type fake struct {
 	mu      sync.Mutex
 	latch   [8]uint32
 	dir     [8]uint32
+	keep    [8]uint32
 	outside [8]uint32
 	stuck   [8]uint32 // pins of another command source
 	writes  []write
@@ -33,6 +34,7 @@ type fake struct {
 var (
 	dataRegs = []uint32{0x000, 0x020, 0x070, 0x078, 0x080, 0x088, 0x1e0, 0x1e8}
 	dirRegs  = []uint32{0x004, 0x024, 0x074, 0x07c, 0x084, 0x08c, 0x1e4, 0x1ec}
+	keepRegs = []uint32{0x01c, 0x03c, 0x0ac, 0x0fc, 0x12c, 0x15c, 0x18c, 0x1bc}
 )
 
 func (f *fake) Read(addr uint32) uint32 {
@@ -44,6 +46,9 @@ func (f *fake) Read(addr uint32) uint32 {
 	}
 	if i := slices.Index(dirRegs, off); i >= 0 {
 		return f.dir[i]
+	}
+	if i := slices.Index(keepRegs, off); i >= 0 {
+		return f.keep[i]
 	}
 	if i := int(off-0xc0) / 4; off >= 0xc0 && off%4 == 0 && i < 8 {
 		return f.latch[i]
@@ -61,6 +66,8 @@ func (f *fake) Write(addr, val uint32) {
 		f.latch[i] = f.latch[i]&f.stuck[i] | val&^f.stuck[i]
 	} else if i := slices.Index(dirRegs, off); i >= 0 {
 		f.dir[i] = f.dir[i]&f.stuck[i] | val&^f.stuck[i]
+	} else if i := slices.Index(keepRegs, off); i >= 0 {
+		f.keep[i] = f.keep[i]&f.stuck[i] | val&^f.stuck[i]
 	} else {
 		f.t.Errorf("write of %#x", off)
 	}
@@ -232,6 +239,7 @@ func TestInputOnly(t *testing.T) {
 			"Drive":   func() error { return l.Drive(true) },
 			"SetHigh": l.SetHigh,
 			"SetLow":  l.SetLow,
+			"Keep":    func() error { return l.KeepOverReset(true) },
 		} {
 			if err := change(); (err == nil) != tt.ok || err != nil && !errors.Is(err, gpio.ErrInputOnly) {
 				t.Errorf("%s of %s = %v, want ok = %v", name, tt.pin, err, tt.ok)
@@ -242,6 +250,28 @@ func TestInputOnly(t *testing.T) {
 		}
 		if !tt.ok && len(f.writes) != 0 {
 			t.Errorf("%s: writes %x", tt.pin, f.writes)
+		}
+	}
+}
+
+func TestKeepOverReset(t *testing.T) {
+	for _, tt := range []struct {
+		pin  gpio.Pin
+		bank int
+		bit  int
+	}{{25, 0, 25}, {56, 1, 24}, {64, 2, 0}, {112, 3, 16}, {134, 4, 6}, {160, 5, 0}, {192, 6, 0}, {231, 7, 7}} {
+		f := &fake{}
+		const other = 1 << 13
+		f.keep[tt.bank] = other
+		l := newLine(t, f, tt.pin)
+		if err := l.KeepOverReset(true); err != nil || f.keep[tt.bank] != 1<<tt.bit|other {
+			t.Errorf("%s: %v, keep = %#x", tt.pin, err, f.keep[tt.bank])
+		}
+		if err := l.KeepOverReset(false); err != nil || f.keep[tt.bank] != other {
+			t.Errorf("%s: %v, keep = %#x, want only the other pin", tt.pin, err, f.keep[tt.bank])
+		}
+		if f.latch != [8]uint32{} || f.dir != [8]uint32{} {
+			t.Errorf("%s: the pin itself changed", tt.pin)
 		}
 	}
 }

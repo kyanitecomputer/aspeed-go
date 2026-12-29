@@ -29,6 +29,11 @@ const (
 	HPLL uint32 = 0x24
 	// Strap is SCU70, the hardware strapping.
 	Strap uint32 = 0x70
+	// StrapClear is SCU7C. A bit written as 1 clears that bit of the strap,
+	// which writes to SCU70 can only set. It reads as the silicon revision.
+	StrapClear uint32 = 0x7c
+	// PinControl4 is SCU8C, Multi-function Pin Control #4.
+	PinControl4 uint32 = 0x8c
 
 	protect   uint32 = 0x00 // reads 1 while unlocked
 	unlockKey uint32 = 0x1688a8a8
@@ -124,6 +129,15 @@ func (u Unit) Lock() (wasOpen bool) {
 // Update clears and then sets bits of the register at off.
 func (u Unit) Update(off, clearBits, setBits uint32) {
 	u.Unlocked(func(w Writer) { w.Write(off, w.Read(off)&^clearBits|setBits) })
+}
+
+// UpdateInCrash is [Unit.Update] without the lock of the program, whose owner may
+// be dead. It is only for the last writes before a reset, when nobody else runs.
+func (u Unit) UpdateInCrash(off, clearBits, setBits uint32) {
+	w := Writer{u}
+	w.Write(protect, unlockKey)
+	w.Write(off, w.Read(off)&^clearBits|setBits)
+	w.Write(protect, lockKey)
 }
 
 // ReleaseReset takes the blocks of bits, as in SCU04, out of reset. It writes
