@@ -18,6 +18,7 @@ small helper cores of the same chips see [aspeed-rs](https://github.com/kyanitec
 | `hal/pwmtach` | Measures fan speed. Does not drive fans | yes | | |
 | `hal/i2c`, `hal/i2c/at24` | I2C master, and EEPROMs on it | yes | | |
 | `hal/i2c/pca954x`, `hal/i2c/tmp75`, `hal/i2c/sbtsi` | I2C switches, and temperature sensors of boards and AMD processors. Work on any I2C bus | yes | yes | yes |
+| `hal/uart`, `hal/uartroute` | UARTs 1 to 4 that receive by interrupt, and the way from the host's COM1 to UART4 | yes | | |
 | `hal/hostbridge` | Closes the host's ways into the BMC (CVE-2019-6260) | yes | | |
 | `hal/spi`, `hal/spinor` | Flash controller, and SPI NOR chips on it | yes | yes | yes |
 | `hal/ftgmac100`, `hal/mdio` | Ethernet MAC and its management bus | yes | yes | yes |
