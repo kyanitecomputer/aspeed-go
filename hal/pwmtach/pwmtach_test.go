@@ -65,6 +65,9 @@ func (f *fake) Write(addr, val uint32) {
 	if f.dead && addr >= ptcr || f.held && addr == 0x1e6e2004 {
 		return
 	}
+	if addr == 0x1e6e2000 && val != 0x1688a8a8 {
+		val = 0 // reads as locked
+	}
 	f.regs[addr] = val
 }
 
@@ -190,5 +193,163 @@ func TestErrors(t *testing.T) {
 		if _, err := c.RPM(n); !errors.Is(err, pwmtach.ErrTach) {
 			t.Errorf("RPM(%d): %v", n, err)
 		}
+	}
+}
+
+// outputs returns a controller that drives the outputs of a mask.
+func outputs(t *testing.T, f *fake, mask uint8) *pwmtach.Outputs {
+	t.Helper()
+	cfg := f.config(1)
+	cfg.Outputs, cfg.MinDuty = mask, 30
+	c, err := pwmtach.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.writes = nil
+	return pwmtach.Drive(c)
+}
+
+// TestTakePin checks that the pin is taken last. Before that the fan runs at full
+// speed, and with the pin but without the output it would stop.
+func TestTakePin(t *testing.T) {
+	f := newFake()
+	c := outputs(t, f, 1)
+	if err := c.SetDuty(0, 50); err != nil {
+		t.Fatal(err)
+	}
+	want := []write{
+		{ptcr + 0x08, 128 << 8}, {ptcr, 0x00010101},
+		{0x1e6e2000, 0x1688a8a8}, {scu88, 0xc3000001}, {0x1e6e2000, 1},
+	}
+	if !slices.Equal(f.writes, want) {
+		t.Errorf("writes %x, want %x", f.writes, want)
+	}
+	if duty, driven := c.Duty(0); duty != 50 || !driven {
+		t.Errorf("Duty = %d, %v", duty, driven)
+	}
+	f.writes = nil
+	if err := c.SetDuty(0, 70); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range f.writes {
+		if w.addr < ptcr {
+			t.Errorf("a new duty wrote the SCU: %x", w)
+		}
+	}
+	if err := c.Release(0); err != nil {
+		t.Fatal(err)
+	}
+	if f.regs[scu88] != 0xc3000000 {
+		t.Errorf("SCU88 is %#x after the release", f.regs[scu88])
+	}
+	if _, driven := c.Duty(0); driven {
+		t.Error("driven after the release")
+	}
+}
+
+func TestDutySteps(t *testing.T) {
+	tests := []struct {
+		output, duty int
+		addr, val    uint32
+	}{
+		{0, 30, 0x08, 77 << 8}, // 76.8 is rounded up
+		{0, 99, 0x08, 254 << 8},
+		{0, 100, 0x08, 0}, // equal edges
+		{1, 50, 0x08, 128 << 24},
+		{2, 50, 0x0c, 128 << 8},
+		{5, 50, 0x48, 128 << 24},
+		{6, 50, 0x4c, 128 << 8},
+	}
+	for _, tt := range tests {
+		f := newFake()
+		c := outputs(t, f, 0xff)
+		if err := c.SetDuty(tt.output, tt.duty); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.regs[ptcr+tt.addr]; got != tt.val {
+			t.Errorf("output %d at %d %%: %#x, want %#x", tt.output, tt.duty, got, tt.val)
+		}
+		if f.regs[scu88]&0xff != 1<<tt.output {
+			t.Errorf("output %d: SCU88 is %#x", tt.output, f.regs[scu88])
+		}
+		if duty, _ := c.Duty(tt.output); duty < tt.duty || duty > tt.duty+1 {
+			t.Errorf("output %d: Duty = %d, want %d", tt.output, duty, tt.duty)
+		}
+	}
+}
+
+// TestDeadControllerTakesNoPin checks that a controller that loses its settings
+// never gets the pin, which would stop the fan.
+func TestDeadControllerTakesNoPin(t *testing.T) {
+	for name, set := range map[string]func(*fake){
+		"loses writes":  func(f *fake) { f.dead = true },
+		"held in reset": func(f *fake) { f.regs[0x1e6e2004] |= 1 << 9 },
+		"no clock":      func(f *fake) { f.dead, f.regs[ptcr] = true, 0 },
+	} {
+		f := newFake()
+		c := outputs(t, f, 1)
+		set(f)
+		if err := c.SetDuty(0, 50); !errors.Is(err, pwmtach.ErrDead) {
+			t.Errorf("%s: SetDuty = %v, want ErrDead", name, err)
+		}
+		if f.regs[scu88]&1 != 0 {
+			t.Errorf("%s: the pin is taken", name)
+		}
+
+		f = newFake()
+		c = outputs(t, f, 1)
+		if err := c.SetDuty(0, 50); err != nil {
+			t.Fatal(err)
+		}
+		set(f)
+		if err := c.SetDuty(0, 70); !errors.Is(err, pwmtach.ErrDead) {
+			t.Errorf("%s while driven: SetDuty = %v, want ErrDead", name, err)
+		}
+		if f.regs[scu88]&1 != 0 {
+			t.Errorf("%s while driven: the pin is still taken", name)
+		}
+	}
+}
+
+func TestOutputErrors(t *testing.T) {
+	f := newFake()
+	c := outputs(t, f, 1)
+	for _, n := range []int{-1, 1, 8} {
+		if err := c.SetDuty(n, 50); !errors.Is(err, pwmtach.ErrOutput) {
+			t.Errorf("SetDuty(%d): %v", n, err)
+		}
+		if err := c.Release(n); !errors.Is(err, pwmtach.ErrOutput) {
+			t.Errorf("Release(%d): %v", n, err)
+		}
+	}
+	for _, duty := range []int{-1, 0, 29, 101} {
+		if err := c.SetDuty(0, duty); !errors.Is(err, pwmtach.ErrDuty) {
+			t.Errorf("SetDuty at %d %%: %v", duty, err)
+		}
+	}
+	if len(f.writes) != 0 {
+		t.Errorf("writes %x", f.writes)
+	}
+	cfg := f.config(1)
+	cfg.Outputs = 1
+	if _, err := pwmtach.New(cfg); !errors.Is(err, pwmtach.ErrConfig) {
+		t.Errorf("no lowest duty: %v", err)
+	}
+}
+
+func TestAbandon(t *testing.T) {
+	f := newFake()
+	c := outputs(t, f, 1)
+	c.Abandon()
+	if want := []write{{0x1e6e2000, 0x1688a8a8}, {scu88, 0xc3000000}, {0x1e6e2000, 1}}; !slices.Equal(f.writes, want) {
+		t.Errorf("writes %x, want %x", f.writes, want)
+	}
+	if n := testing.AllocsPerRun(10, func() { f.writes = f.writes[:0]; c.Abandon() }); n != 0 {
+		t.Errorf("%v allocations", n)
+	}
+	f.writes = nil
+	outputs(t, f, 0).Abandon()
+	if len(f.writes) != 0 {
+		t.Errorf("without outputs: writes %x", f.writes)
 	}
 }
