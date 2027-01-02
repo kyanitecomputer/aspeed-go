@@ -15,7 +15,7 @@ small helper cores of the same chips see [aspeed-rs](https://github.com/kyanitec
 | `hal/gpio` | Parallel GPIOs | yes | | |
 | `hal/frontpanel` | Front panel buttons: passed on to the host by the SoC, or pressed by software | yes | | |
 | `hal/adc` | Analog inputs | yes | | |
-| `hal/pwmtach` | Measures fan speed. Does not drive fans | yes | | |
+| `hal/pwmtach` | Measures the speed of fans and drives them | yes | | |
 | `hal/i2c`, `hal/i2c/at24` | I2C master, and EEPROMs on it | yes | | |
 | `hal/i2c/pca954x`, `hal/i2c/tmp75`, `hal/i2c/sbtsi` | I2C switches, and temperature sensors of boards and AMD processors. Work on any I2C bus | yes | yes | yes |
 | `hal/uart`, `hal/uartroute` | UARTs 1 to 4 that receive by interrupt, and the way from the host's COM1 to UART4 | yes | | |
